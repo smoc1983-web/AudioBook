@@ -161,6 +161,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
         }
     }
     val gridRows=remember(refs) {refs.chunked(2)}
+    androidx.compose.runtime.CompositionLocalProvider(LocalAbDeviceStatus provides true) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -225,7 +226,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
                         AbPoster(ref,local,theme,local?.let{AbBookProgress.library(prefs,it,data.playback,durationCache)},
                             Modifier.fillMaxWidth()){actions.openRef(ref)}
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            Text(if(local!=null) "${local.files.size} глав" else "Онлайн",color=theme.muted,
+                            Text(if(local!=null) "${local.files.size} глав" else "",color=theme.muted,
                                 fontSize=11.sp,modifier=Modifier.weight(1f))
                             AbIconButton(AbIcon.MORE,"Действия: ${ref.title}",theme,onClick={onMenu(ref)})
                         }
@@ -237,8 +238,9 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
         else itemsIndexed(refs,key={_,ref->bookRefIdentity(ref)}) {_,ref ->
             val local=abFindLocal(books,ref.title,ref.editionId)
             val author=BookMetadata.ref(prefs,ref,local).author
-            AbBookRow(ref,local,if(author.isNotBlank()) author else if(local!=null) "${local.files.size} глав · На устройстве" else "Онлайн",
+            AbBookRow(ref,local,author,
                 theme,local?.let{AbBookProgress.library(prefs,it,data.playback,durationCache)},onClick={actions.openRef(ref)},onMenu={onMenu(ref)})
         }
+    }
     }
 }
