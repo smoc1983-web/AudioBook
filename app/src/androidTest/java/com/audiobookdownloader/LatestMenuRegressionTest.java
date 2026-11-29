@@ -45,6 +45,20 @@ public class LatestMenuRegressionTest {
    find(By.text("Настройки")).click();
    find(By.text("Выберите блок настроек"));
    find(By.text("Оформление"));assertFalse(d.hasObject(By.text("Эквалайзер")));assertFalse(d.hasObject(By.text("Таймер сна")));assertFalse(d.hasObject(By.text("Продолжения")));assertFalse(d.hasObject(By.text("Каталог")));
+   // Reach the bottom where the duplicate version-labelled shortcut used to be.
+   for(int i=0;i<5&&!d.hasObject(By.text("Перенос и копия коллекций"));i++)
+    d.swipe(d.getDisplayWidth()/2,d.getDisplayHeight()*3/4,d.getDisplayWidth()/2,d.getDisplayHeight()/3,20);
+   find(By.text("Перенос и копия коллекций"));
+   d.swipe(d.getDisplayWidth()/2,d.getDisplayHeight()*3/4,d.getDisplayWidth()/2,d.getDisplayHeight()/3,20);
+   assertFalse("Duplicate updates shortcut",d.hasObject(By.textStartsWith("Обновления ·")));
+   for(int i=0;i<5&&!d.hasObject(By.text("Обновления"));i++)
+    d.swipe(d.getDisplayWidth()/2,d.getDisplayHeight()/3,d.getDisplayWidth()/2,d.getDisplayHeight()*3/4,20);
+   find(By.text("Обновления")).click();
+   find(By.text("Установлена "+BuildConfig.VERSION_NAME));
+   find(By.text("Проверить обновления")).click();
+   find(By.text("Установлена "+BuildConfig.VERSION_NAME+" · "+BuildConfig.VERSION_CODE));
+   find(By.desc("Назад")).click();
+
   }
  }
 }
