@@ -202,4 +202,55 @@ class LibraryExperienceTest {
         compose.onNodeWithText("Книга").assertIsDisplayed()
         prefs.edit().clear().commit()
     }
+
+    @Test fun deviceStatusFollowsScannedChaptersAndDoesNotTreatListeningAsDownload(){
+        val p=context.getSharedPreferences("device-status-fixture",0)
+        val title="Device status "+UUID.randomUUID()
+        val source="https://example.invalid/"+UUID.randomUUID()
+        val edition=ChapterIdentity.edition(title,source)
+        val folder=File(context.cacheDir,title)
+        val chapters=listOf("Глава 1","Глава 2","Глава 3")
+        val files=chapters.map{File(folder,"$it.mp3")}
+        val local=LibraryBook(title,folder,files,editionId=edition)
+        try{
+            assertEquals(AbDeviceState.NONE,abDeviceStatus(p,null).state)
+            assertEquals(AbDeviceState.NONE,abDeviceStatus(p,local.copy(files=emptyList())).state)
+            assertEquals(AbDeviceState.LOCAL,abDeviceStatus(p,local).state)
+            StableProgress.observe(p,title,chapters.mapIndexed{i,n->AudioTrack(n,60,"$source/$i.mp3")},true,edition,source)
+            assertEquals(AbDeviceStatus(AbDeviceState.PARTIAL,1,3),abDeviceStatus(p,local.copy(files=files.take(1))))
+            assertEquals(AbDeviceStatus(AbDeviceState.COMPLETE,3,3),abDeviceStatus(p,local))
+            assertEquals(AbDeviceState.LOCAL,abDeviceStatus(p,local.copy(files=listOf(File(folder,"other.mp3")))).state)
+            assertEquals(AbDeviceState.LOCAL,abDeviceStatus(p,local.copy(identityAmbiguous=true)).state)
+            assertEquals(AbDeviceState.PARTIAL,abDeviceStatus(p,local.copy(files=files.dropLast(1))).state)
+        }finally{p.edit().clear().commit()}
+    }
+
+    @Test(timeout=30000) fun bookRowAndPosterDisplayDeviceStatusAndUpdateAfterFileRemoval(){
+        val title="Device badge "+UUID.randomUUID()
+        val source="https://example.invalid/"+UUID.randomUUID()
+        val edition=ChapterIdentity.edition(title,source)
+        val folder=File(context.cacheDir,title)
+        val chapters=listOf("01","02")
+        val files=chapters.map{File(folder,"$it.mp3")}
+        val book=LibraryBook(title,folder,files,editionId=edition)
+        val ref=BookRef(title,source,"")
+        var local by mutableStateOf<LibraryBook?>(book)
+        try {
+            StableProgress.observe(prefs,title,chapters.map{AudioTrack(it,60,"$source/$it.mp3")},true,edition,source)
+            compose.setContent{
+                CompositionLocalProvider(LocalAbDeviceStatus provides true){
+                    androidx.compose.foundation.layout.Column(
+                        androidx.compose.ui.Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())){
+                        AbBookRow(ref,local,"",abTheme(2),onClick={},onMenu={})
+                        AbPoster(ref,local,abTheme(2),null,androidx.compose.ui.Modifier.fillMaxSize()){}
+                    }
+                }
+            }
+            compose.onAllNodesWithText("✓ Скачано · 2/2",useUnmergedTree=true).assertCountEquals(2)
+            compose.runOnIdle{local=book.copy(files=files.take(1))}
+            compose.onAllNodesWithText("◐ Частично · 1/2",useUnmergedTree=true).assertCountEquals(2)
+            compose.runOnIdle{local=null}
+            compose.onAllNodesWithText("○ Не скачано",useUnmergedTree=true).assertCountEquals(2)
+        }finally{prefs.edit().remove(EditionMetadata.PREFIX+edition).commit()}
+    }
 }
