@@ -202,4 +202,46 @@ class LibraryExperienceTest {
         compose.onNodeWithText("Книга").assertIsDisplayed()
         prefs.edit().clear().commit()
     }
+
+    @Test fun bookActionsFollowCollectionMembershipAndLocalFiles(){
+        val p=context.getSharedPreferences("contextual-book-menu-test",0)
+        val ref=BookRef("Книга","https://example.invalid/one","")
+        val other=BookRef("Книга","https://example.invalid/two","")
+        val folder=File(context.cacheDir,"contextual-menu-fixture")
+        val book=LibraryBook(ref.title,folder,listOf(File(folder,"01.mp3")),editionId=ref.editionId)
+        var selected by mutableStateOf(ref)
+        var local by mutableStateOf<LibraryBook?>(null)
+        var added=0
+        var deleted=0
+        try{
+            saveShelves(p,listOf(Shelf("А",listOf(ref)),Shelf("Б",listOf(ref))))
+            compose.setContent {
+                androidx.compose.foundation.layout.Column{
+                    AbBookCollectionActions(selected,p,abTheme(2),0){added++}
+                    AbDeleteBookFilesAction(local,abTheme(2)){deleted++}
+                }
+            }
+            compose.onNodeWithText("Добавить в коллекцию").assertDoesNotExist()
+            compose.onNodeWithText("Удалить скачанные файлы").assertDoesNotExist()
+            compose.onNodeWithText("Убрать из коллекции «А»").performClick()
+            compose.onNodeWithText("Добавить в коллекцию").assertDoesNotExist()
+            compose.onNodeWithText("Убрать из коллекции «Б»").performClick()
+            compose.onNodeWithText("Добавить в коллекцию").performClick()
+            assertEquals(1,added)
+            assertTrue(loadShelves(p).all{it.books.isEmpty()})
+            compose.runOnIdle{local=book}
+            compose.onNodeWithText("Удалить скачанные файлы").performClick()
+            assertEquals(1,deleted)
+            compose.runOnIdle{local=book.copy(files=emptyList())}
+            compose.onNodeWithText("Удалить скачанные файлы").assertDoesNotExist()
+            compose.runOnIdle{
+                saveShelves(p,listOf(Shelf("А",listOf(ref))))
+                selected=other
+                local=findDownloadedBook(listOf(book),other.title,other.editionId)
+            }
+            compose.onNodeWithText("Добавить в коллекцию").assertExists()
+            compose.onNodeWithText("Убрать из коллекции «А»").assertDoesNotExist()
+            compose.onNodeWithText("Удалить скачанные файлы").assertDoesNotExist()
+        }finally{p.edit().clear().commit()}
+    }
 }
