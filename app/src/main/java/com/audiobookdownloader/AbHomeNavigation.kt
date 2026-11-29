@@ -176,7 +176,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         if(data.coverRepairStatus.isNotBlank()) Text(data.coverRepairStatus,color=theme.muted,fontSize=13.sp,lineHeight=20.sp)
     }
     menuBook?.let { ref ->
-        AbBookMenu(ref,abFindLocal(sync.books.value,ref.title),prefs,theme,actions,
+        AbBookMenu(ref,abFindLocal(sync.books.value,ref.title,ref.editionId),prefs,theme,actions,
             version=data.version,index=data.downloadedIndex,downloads=data.downloads,
             onShelf={menuBook=null;shelfBook=ref},dismiss={menuBook=null})
     }
