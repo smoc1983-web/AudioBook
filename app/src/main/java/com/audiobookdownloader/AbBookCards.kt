@@ -52,6 +52,58 @@ internal val LocalAbCoverScrollState=androidx.compose.runtime.compositionLocalOf
 internal val LocalAbCoverDataVersion=androidx.compose.runtime.compositionLocalOf {0}
 internal val LocalAbVisible=androidx.compose.runtime.compositionLocalOf {true}
 
+internal val LocalAbDeviceStatus=androidx.compose.runtime.compositionLocalOf {false}
+
+internal enum class AbDeviceState { NONE, PARTIAL, COMPLETE, LOCAL }
+
+internal data class AbDeviceStatus(val state:AbDeviceState,val present:Int=0,val total:Int=0) {
+    val label:String get()=when(state){
+        AbDeviceState.NONE->"Не скачано"
+        AbDeviceState.PARTIAL->"Частично · $present/$total"
+        AbDeviceState.COMPLETE->"Скачано · $total/$total"
+        AbDeviceState.LOCAL->"На устройстве · $present гл."
+    }
+}
+
+/** Use the scanned files, never queue history or listening completion as download proof. */
+internal fun abDeviceStatus(prefs:android.content.SharedPreferences,local:LibraryBook?):AbDeviceStatus {
+    if(local==null||local.files.isEmpty())return AbDeviceStatus(AbDeviceState.NONE)
+    val names=local.files.map{it.nameWithoutExtension}.toSet()
+    val count=local.files.size
+    val record=EditionMetadata.read(prefs,local.title,EditionMetadata.local(prefs,local))
+    if(!local.identityAmbiguous&&record.valid&&record.total>0){
+        val expected=record.titles.map{safeFileName(it)}
+        if(expected.isNotEmpty()&&expected.distinct().size==expected.size){
+            val matched=expected.count{it in names}
+            if(matched==record.total&&expected.size==record.total)
+                return AbDeviceStatus(AbDeviceState.COMPLETE,matched,record.total)
+            if(matched>0&&matched<record.total&&expected.size==record.total)
+                return AbDeviceStatus(AbDeviceState.PARTIAL,matched,record.total)
+        }else if(expected.isEmpty()&&names.size==count&&count<record.total){
+            return AbDeviceStatus(AbDeviceState.PARTIAL,count,record.total)
+        }
+    }
+    return AbDeviceStatus(AbDeviceState.LOCAL,count)
+}
+
+@Composable
+private fun AbDeviceStatusLabel(local:LibraryBook?,theme:AbTheme){
+    if(!LocalAbDeviceStatus.current)return
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val prefs=remember(context){context.getSharedPreferences("audiobook_downloader",Context.MODE_PRIVATE)}
+    val status=abDeviceStatus(prefs,local)
+    val symbol=when(status.state){
+        AbDeviceState.COMPLETE->"✓ "
+        AbDeviceState.PARTIAL->"◐ "
+        AbDeviceState.LOCAL->"↓ "
+        AbDeviceState.NONE->"○ "
+    }
+    Text(symbol+status.label,color=if(status.state==AbDeviceState.NONE)theme.muted else theme.accent,
+        fontSize=11.sp,fontWeight=FontWeight.Medium,modifier=Modifier.fillMaxWidth()
+            .semantics{contentDescription=status.label})
+}
+
+
 @Composable
 internal fun AbCover(title: String, local: LibraryBook?, remote: BookRef?, theme: AbTheme,
     modifier: Modifier = Modifier, widgetBook: Boolean = false, describe:Boolean=true) {
@@ -131,6 +183,7 @@ internal fun AbBookRow(ref: BookRef, local: LibraryBook?, subtitle: String, them
         Column(Modifier.weight(1f).padding(horizontal=13.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text(display.title,color=theme.text,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
                 maxLines=2,overflow=TextOverflow.Ellipsis)
+            AbDeviceStatusLabel(local,theme)
             if(subtitle.isNotBlank()) Text(subtitle,color=theme.muted,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
             if(local!=null)Text(abLocalSize(local),color=theme.muted,fontSize=11.sp)
             if(progress!=null) Row(verticalAlignment=Alignment.CenterVertically) {
@@ -154,6 +207,7 @@ internal fun AbPoster(ref: BookRef, local: LibraryBook?, theme: AbTheme, progres
             maxLines=2,modifier=Modifier.fillMaxWidth().heightIn(min=44.dp)
                 .semantics{contentDescription="Слушать: ${display.title}";role=androidx.compose.ui.semantics.Role.Button}
                 .clickable(onClick=onClick).padding(vertical=4.dp),overflow=TextOverflow.Ellipsis)
+        AbDeviceStatusLabel(local,theme)
         if(local!=null)Text(abLocalSize(local),color=theme.muted,fontSize=10.sp,maxLines=2)
         if(progress!=null) {
             AbProgress(progress.progress,theme,Modifier.fillMaxWidth().semantics{contentDescription=AbBookProgress.description(progress)})
