@@ -206,7 +206,10 @@ internal fun AbSettingsDialog(data: AbScreenData,prefs: android.content.SharedPr
 
         if(section==AbSettingsSection.BACKUP)AbBackupPanel(theme){sync.requestSync()}
         if(section==AbSettingsSection.STORAGE)AbStoragePanel(sync.books.value,prefs,theme,actions.deleteBook)
-        if(section==AbSettingsSection.UPDATES)AbButton("Проверить обновления",theme){context.startActivity(Intent(context,PreviewUpdatesActivity::class.java))}
+        if(section==AbSettingsSection.UPDATES){
+            Text("Установлена "+BuildConfig.VERSION_NAME,color=theme.muted,fontSize=13.sp)
+            AbButton("Проверить обновления",theme){context.startActivity(Intent(context,PreviewUpdatesActivity::class.java))}
+        }
         if(section==AbSettingsSection.PLAYER_TOOLS)AbPlayerToolSettings(prefs,theme)
         if(section==AbSettingsSection.SPEED) {
             AbHeading("Скорость воспроизведения",theme)
@@ -335,9 +338,6 @@ internal fun AbSettingsDialog(data: AbScreenData,prefs: android.content.SharedPr
         }
         if(section==AbSettingsSection.HOME) {
             AbButton("Перенос и копия коллекций",theme){context.startActivity(Intent(context,CollectionTransferActivity::class.java))}
-            AbButton("Обновления · "+BuildConfig.VERSION_NAME,theme) {
-                context.startActivity(Intent(context,PreviewUpdatesActivity::class.java))
-            }
         }
         if(section==AbSettingsSection.DIAGNOSTICS) {
             AbHeading("Диагностика",theme)
