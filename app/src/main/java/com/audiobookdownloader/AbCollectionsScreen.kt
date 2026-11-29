@@ -154,6 +154,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
     var deleting by remember {mutableStateOf<String?>(null)}
     val shelves=remember(data.version) {loadShelves(prefs)}
     val selected=shelves.firstOrNull{it.name==selectedShelf}
+    androidx.compose.runtime.CompositionLocalProvider(LocalAbDeviceStatus provides true) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -193,6 +194,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
                 Text("Добавьте книги через меню карточки → «Добавить в коллекцию».",color=theme.muted,fontSize=14.sp)
             }
         }
+    }
     }
     if(management)AbDialog("Коллекции",theme,{management=false}) {
         AbButton("Настроить уведомления о продолжениях",theme){management=false;continuationSettings=true}
