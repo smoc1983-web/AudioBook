@@ -184,4 +184,33 @@ class SeekHistoryAndroidTest {
         StableProgress.observe(main,"Book",listOf(AudioTrack("A/B",60,"https://cdn.example/a"),AudioTrack("A:B",60,"https://cdn.example/b")),true,edition,url)
         assertEquals(-1,SeekHistory.resolve(main,"Book",tracks,point))
     }
+
+    @Test fun prematureCompletionKeepsChapterAndSavedPosition()=fixture{title,file,edition->
+        val tracks=listOf(ServiceTrack("01",file.path,60000,edition),ServiceTrack("02",file.path,60000,edition))
+        PlaybackService.play(c,title,"local",tracks,0)
+        waitState{it.bookTitle==title&&it.isPlaying&&it.positionMs>500}
+        instrumentation.runOnMainSync {
+            val service=PlaybackService::class.java.getDeclaredField("instance").apply{isAccessible=true}.get(null)
+            val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as android.media.MediaPlayer
+            // Inject an early completion notification while the actual decoder is mid-chapter.
+            // Use the exact service callback boundary, not a fake replacement player.
+            PlaybackService::class.java.getDeclaredMethod("onNativeCompletion",android.media.MediaPlayer::class.java)
+                .apply{isAccessible=true}.invoke(service,player)
+        }
+        val state=waitState{it.bookTitle==title&&!it.isPlaying&&!it.isLoading&&it.error.contains("преждевременно")}
+        assertEquals(0,state.trackIndex)
+        assertTrue(state.positionMs in 1..10000)
+        val saved=StableProgress.resume(p,title,tracks)
+        assertEquals(0,saved.index);assertEquals(state.positionMs,saved.position)
+        PlaybackService.command(c,PlaybackService.ACTION_NEXT)
+        waitState{it.trackIndex==1&&it.isPlaying}
+    }
+    @Test fun actualEndStillAdvancesToNextChapter()=fixture{title,file,edition->
+        val tracks=listOf(ServiceTrack("01",file.path,60000,edition),ServiceTrack("02",file.path,60000,edition))
+        PlaybackService.play(c,title,"local",tracks,0)
+        waitState{it.bookTitle==title&&it.isPlaying}
+        PlaybackService.seek(c,58500)
+        waitState{it.trackIndex==1&&it.isPlaying&&!it.isLoading}
+        assertTrue(PlaybackService.state.value.error.isBlank())
+    }
 }
