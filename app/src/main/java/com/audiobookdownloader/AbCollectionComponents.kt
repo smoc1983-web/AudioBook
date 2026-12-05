@@ -201,7 +201,7 @@ internal fun AbCollectionShelf(shelf:Shelf,books:List<LibraryBook>,prefs:android
         AbCollectionBookMenu(ref,theme,expanded==identity,{onBookDownload(ref)},
             {abRemoveShelfBook(prefs,shelf.name,ref)},
             {expanded=if(expanded==identity)null else identity},{menuBook=null},
-            onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{it.files.isNotEmpty()}?.let{local->onDeleteFiles?.let{delete->{delete(local)}}})
+            onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{abCanDeleteBookFiles(it)}?.let{local->onDeleteFiles?.let{delete->{delete(local)}}})
     }
     if(menu)AbDialog("Коллекция «${shelf.name}»",theme,{menu=false}) {
         AbButton("Открыть коллекцию",theme){menu=false;onSelect()}

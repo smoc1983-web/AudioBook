@@ -73,7 +73,8 @@ internal object AbBookProgress {
         return tracks
     }
     fun library(p:SharedPreferences,book:LibraryBook,state:ServicePlaybackState,cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result {
-        if(state.bookTitle==book.title && state.hasSelection)return playback(p,state,cache)
+        if(state.bookTitle==book.title && state.hasSelection &&
+            edition(p,state.bookTitle,state.tracks)==EditionMetadata.local(p,book))return playback(p,state,cache)
         val local=localTracks(p,book)
         // A retained playlist supplies source durations, but must belong to the local edition.
         val retained=playlist(p,book.title)
@@ -95,6 +96,19 @@ internal object AbBookProgress {
         val duration=if(sameChapter)p.getInt("widget_duration",0)
             else if(!stable)p.getInt("book_duration_"+safeFileName(book.title),0) else 0
         return calculate(p,book.title,full,if(valid)index else -1,position,duration,1f,cache)
+    }
+    fun forRef(p:SharedPreferences,ref:BookRef,local:LibraryBook?,state:ServicePlaybackState,
+        cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result? {
+        if(local!=null)return library(p,local,state,cache)
+        val id=ref.editionId.takeIf{it.isNotBlank()} ?: return null
+        if(state.bookTitle==ref.title && state.hasSelection && edition(p,ref.title,state.tracks)==id)return playback(p,state,cache)
+        val record=EditionMetadata.read(p,ref.title,id)
+        if(!record.valid)return null
+        if(record.completed)return AbBookTimeRules.calculate(longArrayOf(),-1,0L,1f,true)
+        if(record.titles.isEmpty())return null
+        val tracks=record.titles.map{ServiceTrack(it,"",editionId=id)}
+        val resume=StableProgress.resume(p,ref.title,tracks)
+        return calculate(p,ref.title,tracks,resume.index,resume.position,cache=cache)
     }
     fun calculate(p:SharedPreferences,book:String,tracks:List<ServiceTrack>,index:Int,position:Int,
         currentDuration:Int=0,speed:Float=1f,cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result {

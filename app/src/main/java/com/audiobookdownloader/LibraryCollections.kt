@@ -4,12 +4,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @androidx.compose.runtime.Immutable
-data class BookRef(
+data class BookRef @JvmOverloads constructor(
     val title: String,
     val url: String,
-    val cover: String
+    val cover: String,
+    val localEditionId:String=""
 ) {
-    val editionId:String by lazy(LazyThreadSafetyMode.PUBLICATION){if(url.isBlank())"" else ChapterIdentity.edition(title,url)}
+    val editionId:String by lazy(LazyThreadSafetyMode.PUBLICATION){if(url.isBlank())localEditionId else ChapterIdentity.edition(title,url)}
     val bookId:String by lazy(LazyThreadSafetyMode.PUBLICATION){if(editionId.isBlank())"" else LibraryRecordRules.bookId(editionId)}
 }
 
@@ -28,7 +29,7 @@ internal object LibraryCollections {
         return JSONObject()
             .put("t", ref.title)
             .put("u", ref.url)
-            .put("c", ref.cover)
+            .put("c", ref.cover).apply { if(ref.url.isBlank() && ref.localEditionId.isNotBlank())put("e",ref.localEditionId) }
     }
 
     fun bookRefFromJson(
@@ -43,7 +44,8 @@ internal object LibraryCollections {
         return BookRef(
             title,
             item.optString("u", ""),
-            item.optString("c", "")
+            item.optString("c", ""),
+            item.optString("e").takeIf{it.matches(Regex("e2-[0-9a-f]{64}"))}.orEmpty()
         )
     }
 

@@ -154,6 +154,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
     var deleting by remember {mutableStateOf<String?>(null)}
     val shelves=remember(data.version) {loadShelves(prefs)}
     val selected=shelves.firstOrNull{it.name==selectedShelf}
+    androidx.compose.runtime.CompositionLocalProvider(LocalAbDeviceStatus provides true) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -168,6 +169,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             }
             if(selected!=null && selected.books.isNotEmpty())AbButton("Скачать книги",theme){downloadBooks=selected.books.toList()}
 
+            if(selected!=null && selected.books.isNotEmpty())AbLibraryBatch(selected.books,books,data,actions,theme)
         }
         if(selected==null) {
             if(shelves.isEmpty()) item {
@@ -182,17 +184,19 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             itemsIndexed(selected.books,key={index,ref->"$index:${bookRefIdentity(ref)}"}) {_,ref ->
                 var expanded by androidx.compose.runtime.saveable.rememberSaveable(selected.name,bookRefIdentity(ref)){mutableStateOf(false)}
                 var showMenu by remember{mutableStateOf(false)}
-                AbBookRow(ref,abFindLocal(books,ref.title,ref.editionId),"",theme,
+                val local=abFindLocal(books,ref.title,ref.editionId)
+                AbBookRow(ref,local,"",theme,AbBookProgress.forRef(prefs,ref,local,data.playback),
                     onClick={actions.openRef(ref)},onMenu={showMenu=true})
                 if(showMenu)AbCollectionBookMenu(ref,theme,expanded,{downloadBooks=listOf(ref)},
                     {abRemoveShelfBook(prefs,selected.name,ref)},{expanded=!expanded},{showMenu=false},
-                    onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{it.files.isNotEmpty()}?.let{local->{deleteFiles=local}})
+                    onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{abCanDeleteBookFiles(it)}?.let{local->{deleteFiles=local}})
                 if(expanded)AbCollectionContinuations(ref,books,prefs,data.version,theme,actions.openRef)
             }
             if(selected.books.isEmpty()) item {
                 Text("Добавьте книги через меню карточки → «Добавить в коллекцию».",color=theme.muted,fontSize=14.sp)
             }
         }
+    }
     }
     if(management)AbDialog("Коллекции",theme,{management=false}) {
         AbButton("Настроить уведомления о продолжениях",theme){management=false;continuationSettings=true}
