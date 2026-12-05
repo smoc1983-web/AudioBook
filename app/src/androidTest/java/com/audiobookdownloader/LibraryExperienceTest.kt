@@ -203,6 +203,23 @@ class LibraryExperienceTest {
         prefs.edit().clear().commit()
     }
 
+    @Test fun coverQuotaEvictsOldestAndKeepsActiveDownloads(){
+        val folder=File(context.cacheDir,"cover-quota-"+UUID.randomUUID()).apply{mkdirs()}
+        try {
+            val old=File(folder,"old")
+            java.io.RandomAccessFile(old,"rw").use{it.setLength(CoverDiskQuota.LIMIT)}
+            old.setLastModified(1L)
+            val active=File(folder,"active.tmp").apply{writeText("in progress")}
+            val stale=File(folder,"stale.tmp").apply{writeText("abandoned");setLastModified(1L)}
+            val latest=File(folder,"new")
+            CoverDiskQuota.publish(File(folder,"new.tmp").apply{writeText("original bytes")},latest)
+            assertFalse(old.exists())
+            assertFalse(stale.exists())
+            assertTrue(active.exists())
+            assertEquals("original bytes",latest.readText())
+        } finally {folder.deleteRecursively()}
+    }
+
     @Test fun libraryFiltersKeepTwoLocalEditionsAndTheirListeningStateSeparate(){
         val p=context.getSharedPreferences("library-filter-test",0)
         val title="Две озвучки"

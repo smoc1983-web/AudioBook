@@ -63,10 +63,15 @@ internal fun AbLibraryBatch(refs:List<BookRef>,books:List<LibraryBook>,data:AbSc
             AbButton("Отмена",theme,enabled=!running){confirm=emptyList()}
         }
     } else if(candidates.isNotEmpty()) {
+        var page by remember(candidates){mutableIntStateOf(0)}
         val chosen=candidates.filter{bookRefIdentity(it) in selected}
         val targets=chosen.mapNotNull{abFindLocal(books,it.title,it.editionId)}.distinctBy{it.bookId}
         AbDialog("Выбрать книги",theme,{candidates=emptyList()}) {
-            candidates.forEach { ref ->
+            if(candidates.size>12) {
+                AbButton("Предыдущие книги",theme,enabled=page>0){page--}
+                AbButton("Следующие книги",theme,enabled=(page+1)*12<candidates.size){page++}
+            }
+            candidates.drop(page*12).take(12).forEach { ref ->
                 val id=bookRefIdentity(ref)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Checkbox(id in selected,{checked->selected=if(checked) selected+id else selected-id})

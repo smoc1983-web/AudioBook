@@ -61,11 +61,11 @@ internal object AbBookProgress {
     fun playback(p:SharedPreferences,state:ServicePlaybackState,cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result =
         calculate(p,state.bookTitle,state.tracks,state.trackIndex,state.positionMs,state.durationMs,state.speed,cache)
 
-    private data class LocalTracks(val files:List<java.io.File>,val titles:String?,val edition:String?,val tracks:List<ServiceTrack>)
+    private data class LocalTracks(val files:List<java.io.File>,val titles:List<String>,val edition:String,val tracks:List<ServiceTrack>)
     private val locals=linkedMapOf<String,LocalTracks>()
     @Synchronized private fun localTracks(p:SharedPreferences,book:LibraryBook):List<ServiceTrack> {
-        val titles=JSONArray(EditionMetadata.read(p,book.title,EditionMetadata.local(p,book)).titles).toString()
         val edition=EditionMetadata.local(p,book)
+        val titles=EditionMetadata.read(p,book.title,edition).titles
         locals[book.bookId]?.takeIf{it.files==book.files && it.titles==titles && it.edition==edition}?.let{return it.tracks}
         val tracks=StableProgress.localTracks(p,book.title,book.files,edition)
         locals.remove(book.bookId);locals[book.bookId]=LocalTracks(book.files.toList(),titles,edition,tracks)

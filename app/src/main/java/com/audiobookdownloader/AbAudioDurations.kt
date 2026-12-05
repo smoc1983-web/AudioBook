@@ -21,6 +21,7 @@ internal object AbAudioDurations {
     private fun key(source:String)=MessageDigest.getInstance("SHA-256").digest(source.toByteArray())
         .joinToString(""){"%02x".format(it.toInt() and 255)}
     @Synchronized private fun publish(source:String,ms:Int) {
+        if(values.value[source]==ms)return
         val next=LinkedHashMap(values.value);next.remove(source);next[source]=ms
         while(next.size>2048)next.remove(next.keys.first())
         values.value=next.toMap()
