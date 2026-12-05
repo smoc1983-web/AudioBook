@@ -9,11 +9,17 @@ mkdir -p "$dir"
 adb shell am start -W -n "$activity" >/dev/null
 sleep 3
 for sample in 1 2 3; do
-    adb shell am force-stop "$package"
-    adb shell am start -W -n "$activity" > "$dir/$version-launch-$sample.txt"
-    grep -Eq '^Status: ok' "$dir/$version-launch-$sample.txt"
+    launch="$dir/$version-launch-$sample.txt"
+    adb shell am start -S -W -n "$activity" | tr -d '\r' > "$launch"
+    if ! grep -Fxq "Activity: $activity" "$launch" || ! grep -Eq '^TotalTime: [1-9][0-9]*$' "$launch"; then
+        cat "$launch" >&2
+        echo "Expected a cold launch of $activity" >&2
+        exit 1
+    fi
     sleep 3
-    adb shell dumpsys meminfo "$package" > "$dir/$version-memory-$sample.txt"
+    pid="$(adb shell pidof -s "$package" | tr -d '\r')"
+    test -n "$pid"
+    adb shell dumpsys meminfo "$pid" > "$dir/$version-memory-$sample.txt"
 done
 adb shell dumpsys batterystats --reset >/dev/null
 adb shell dumpsys battery unplug >/dev/null
@@ -24,7 +30,14 @@ python3 - "$version" "$dir" <<'PY'
 import pathlib, re, statistics, sys
 tag, folder = sys.argv[1], pathlib.Path(sys.argv[2])
 def samples(kind, regex):
-    return [int(re.search(regex, p.read_text(), re.M).group(1)) for p in sorted(folder.glob(f"{tag}-{kind}-*.txt"))]
+    values = []
+    for index in range(1, 4):
+        path = folder / f"{tag}-{kind}-{index}.txt"
+        match = re.search(regex, path.read_text(), re.M)
+        if not match:
+            raise SystemExit(f"Missing {kind} measurement in {path}")
+        values.append(int(match.group(1)))
+    return values
 cold = samples("launch", r"^TotalTime:\s*(\d+)")
 pss = samples("memory", r"TOTAL PSS:\s*(\d+)")
 print(f"SIGNED_PROFILE {tag} cold_ms={cold} median={statistics.median(cold)} pss_kib={pss} median={statistics.median(pss)}")

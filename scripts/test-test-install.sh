@@ -9,7 +9,7 @@ MAIN="com.audiobookdownloader.preview"
 test -s "$APK"
 adb wait-for-device
 if [[ -f "$BASELINE" ]]; then
-    adb install "$BASELINE"
+    adb install -g "$BASELINE"
     old_code="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n1)"
     test -n "$old_code"
     test "$old_code" -lt "$TEST_CODE"
@@ -17,9 +17,9 @@ if [[ -f "$BASELINE" ]]; then
     sleep 3
     python3 scripts/test-signed-retention.py seed
     bash scripts/test-signed-profile.sh before
-    adb install -r "$APK"
+    adb install -r -g "$APK"
 else
-    adb install "$APK"
+    adb install -g "$APK"
 fi
 
 bash scripts/test-signed-profile.sh after
