@@ -770,6 +770,10 @@ class PlaybackService : Service() {
             }
             pausedAt = 0L
             player.start()
+            if (sourceType == "online") playlist.getOrNull(trackIndex)?.let { track ->
+                runCatching { AbSearchTiming.playbackStarted(this, bookTitle, track,
+                    playbackPrefs.getString(bookUrlKey(bookTitle), "").orEmpty()) }
+            }
             isPlaying = true
             playbackNote = ""
             trace("Воспроизведение началось")

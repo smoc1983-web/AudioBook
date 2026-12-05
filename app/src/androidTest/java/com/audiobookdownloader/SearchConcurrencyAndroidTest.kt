@@ -45,6 +45,45 @@ class SearchConcurrencyAndroidTest {
         }
     }
 
+    @Test fun recentNetworkAndPlaybackEvidenceChangesOrderButPreservesTheControlCatalogue() = runBlocking {
+        val c = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val sites = listOf("Bookinfo", "Книгоблуд", AbBookSources.AUDIO_ONLINE)
+        val store = c.getSharedPreferences("search_source_timing_v1", 0)
+        val page = "https://mob.knigoblud.club/books/step03"
+        val title = "QA series"
+        val networkTrack = ServiceTrack("01", "https://cdn.example.org/a.mp3", 10000, ChapterIdentity.edition(title,page))
+        val before = store.all.toMap()
+        try {
+            store.edit().clear().commit()
+            AbSearchTiming.record(c,sites[0],SiteSearchResult(emptyList(),"timeout",durationMs=2))
+            AbSearchTiming.record(c,sites[1],SiteSearchResult(emptyList(),durationMs=60))
+            AbSearchTiming.playbackStarted(c,title,networkTrack,page)
+            assertTrue(store.contains(sites[1]+":played"))
+            val priority = AbSearchTiming.order(c,sites)
+            assertEquals(sites[1],priority.first())
+            suspend fun collect(order:List<String>):Set<BookLink> {
+                val books=linkedSetOf<BookLink>()
+                var first=-1L
+                val start=SystemClock.elapsedRealtime()
+                AbSearchCoordinator.search(order,{3000L},{site->
+                    kotlinx.coroutines.delay(if(site==sites[0]) 80L else 10L)
+                    SiteSearchResult(listOf(BookLink("Том 1","https://fixture.invalid/"+sites.indexOf(site),
+                        narrator=site,cycles=listOf(BookCycle("QA",order=1.0)))))
+                },kotlinx.coroutines.sync.Semaphore(1)){_,result->
+                    books.addAll(result.books)
+                    if(first<0)first=SystemClock.elapsedRealtime()-start
+                }
+                android.util.Log.i("AudioBookSearchQA","first_ms=$first full_ms="+(SystemClock.elapsedRealtime()-start)+" cards="+books.size+" prioritized="+(order==priority))
+                return books
+            }
+            assertEquals(collect(sites),collect(priority))
+        } finally {
+            store.edit().clear().also { edit ->
+                before.forEach { (k,v) -> when(v) { is Long -> edit.putLong(k,v); is Int -> edit.putInt(k,v) } }
+            }.commit()
+        }
+    }
+
     private suspend fun fixture(activity:MainActivity,site:String,searchOwned:Boolean=false):SiteSearchResult {
         var browser:WebView?=null
         try {

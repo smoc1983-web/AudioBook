@@ -208,6 +208,11 @@ internal object AbSearchDiagnostics {
             snapshots.add(AbSearchSessionSnapshot(mode,row.optLong("started"),row.optBoolean("finished"),
                 row.optString("query"),names,measures))
         }
-        return AbSearchDiagnosticReport.render(snapshots,System.currentTimeMillis())
+        val app = context.getSharedPreferences("audiobook_downloader", 0)
+        val full = app.getLong("search_complete_ms", -1)
+        val first = app.getLong("search_first_card_ms", -1)
+        return AbSearchDiagnosticReport.render(snapshots,System.currentTimeMillis()) + if (full < 0) "" else
+            "\nПоследний завершённый поиск: первая карточка — " +
+                (if (first < 0) "нет результатов" else "$first мс") + ", полная выдача — $full мс.\n"
     }
 }

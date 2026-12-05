@@ -82,12 +82,12 @@ private suspend fun abCycleSearch(context:Context,prefs:android.content.SharedPr
     sources:List<String>):Map<String,SiteSearchResult> {
     val reports=linkedMapOf<String,SiteSearchResult>()
     val mode=AbSearchDiagnostics.mode(prefs)
-    val scheduled=sources.distinct().sortedBy{if(it==AbBookSources.AZBYKA)1 else 0}
+    val scheduled=AbSearchTiming.order(context,sources.distinct().sortedBy{if(it==AbBookSources.AZBYKA)1 else 0})
     AbSearchCoordinator.search(scheduled,{if(it==AbBookSources.AZBYKA)95_000L else 50_000L},
         {site->
             val cached=if(mode==AbSearchNetworkMode.NORMAL)AbSearchCache.get(context,site,query) else null
-            cached ?: abSearchOneSource(context,site,query,prefs).also{AbSearchCache.put(context,site,query,it)}
-        },{site,result->reports[site]=AbGlobalBookResults.nativeResult(result,query)})
+            cached?.copy(fromCache=true) ?: abSearchOneSource(context,site,query,prefs).also{AbSearchCache.put(context,site,query,it)}
+        },{site,result->AbSearchTiming.record(context,site,result);reports[site]=AbGlobalBookResults.nativeResult(result,query)})
     return reports
 }
 
@@ -200,7 +200,7 @@ private fun abRequireSearchWindow(context:Context){
 private suspend fun abCycleSource(context:Context,prefs:android.content.SharedPreferences,site:String,query:String,
     forceNetwork:Boolean=false):SiteSearchResult {
     abRequireSearchWindow(context)
-    return (if(forceNetwork)null else AbSearchCache.get(context,site,query)) ?: abSearchOneSource(context,site,query,prefs).also{
+    return (if(forceNetwork)null else AbSearchCache.get(context,site,query)?.copy(fromCache=true)) ?: abSearchOneSource(context,site,query,prefs).also{
         abRequireSearchWindow(context)
         if(it.error.isBlank())AbSearchCache.put(context,site,query,it)
     }
@@ -364,7 +364,7 @@ internal suspend fun abResolveCycleAudio(context:Context,prefs:android.content.S
     val timing=AbSearchTiming.snapshot(context,sources)
     if(!checkpoint.broadDone){
         val pending=sources.filter{it !in checkpoint.broadReports}
-        val remaining=if(checkpoint.prioritizeFastSources)AbSearchTiming.order(pending,timing) else pending
+        val remaining=if(checkpoint.prioritizeFastSources)AbSearchTiming.order(context,pending,timing) else pending
         AbSearchCoordinator.search(remaining,{site->AbSearchTiming.timeout(25_000L,timing[site])},{site->abCycleSource(context,prefs,site,audioQuery,forceNetwork=checkpoint.forceFullSearch)},{site,result->
             abRequireSearchWindow(context)
             checkpoint.broadReports[site]=result
