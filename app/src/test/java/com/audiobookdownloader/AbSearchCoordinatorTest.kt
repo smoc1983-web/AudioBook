@@ -32,6 +32,20 @@ class AbSearchCoordinatorTest {
         assertEquals(fixture.values.toList(),prioritized.second)
     }
 
+    @Test fun freshFailuresGoLastAndConfirmedAudioWinsWithoutDroppingSources() {
+        val sites=listOf("down","unreliable","unknown","fast","played")
+        val ordered=AbSearchTiming.order(sites,mapOf("down" to 1L,"fast" to 10L,"played" to 50L),
+            mapOf("unreliable" to 20,"fast" to 80,"played" to 80),setOf("played","down"),setOf("down"))
+        assertEquals(listOf("played","fast","unknown","unreliable","down"),ordered)
+    }
+
+    @Test fun suppliedEmptyPreviewAvoidsReadingDiskAgainAndStillChecksEverySite()=runBlocking {
+        val finished=mutableListOf<String>()
+        AbSearchCoordinator.refresh(listOf("a","b"),{1000L},{error("Duplicate cache read")},
+            { SiteSearchResult(emptyList()) },{error("Duplicate preview")},{site,_->finished.add(site)},emptyMap())
+        assertEquals(setOf("a","b"),finished.toSet())
+    }
+
     @Test fun sourceTimeoutKeepsDefaultAndCapsExtension() {
         assertEquals(20_000L,AbSearchTiming.timeout(20_000L,null))
         assertEquals(20_000L,AbSearchTiming.timeout(20_000L,1_000L))

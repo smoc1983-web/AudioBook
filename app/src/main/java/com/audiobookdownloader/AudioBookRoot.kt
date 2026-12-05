@@ -1082,6 +1082,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         trackStates.clear()
         searchReports = emptyMap()
         unifiedSearchId++
+        beginSearchMeasurement()
         unifiedQuery = query
         unifiedSources=if(selectedSearchSource.isBlank() || narration!=null)AbBookSources.enabled(prefs) else listOf(selectedSearchSource)
         AbSourceTrace.recordSearch(context,query,emptyMap(),unifiedSources)
@@ -1657,7 +1658,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
     }
     val durableDownloadItems=remember(durableQueue){durableQueue.map {q ->AbDownloadItem(AudioTrack(q.title,q.duration,q.src),q.book,
             when(q.state){"complete"->TrackState.DOWNLOADED;"error"->TrackState.ERROR;"cancelled"->TrackState.READY;else->TrackState.DOWNLOADING},
-            q.error,if(q.retryAt>System.currentTimeMillis())q.error else if(q.state=="verifying")"Проверка файла" else if(q.state=="queued")"В очереди на скачивание" else if(q.error.isNotBlank())q.error else "Скачивается",q.bytes,q.total)}}
+            q.error,if(q.retryAt>System.currentTimeMillis())q.error else if(q.state=="verifying")"Проверка файла" else if(q.state=="queued")"В очереди на скачивание" else if(q.error.isNotBlank())q.error else "Скачивается",q.bytes,q.total,if(q.state=="active")q.rate else null)}}
     val modernData = AbScreenData(
         page = appPage, query = searchText, searchSource=selectedSearchSource,results = bookLinks, onlineBook = player,
         pageTitle = pageTitle, pageUrl = currentUrl, pageCover = currentCoverUrl,
@@ -1816,12 +1817,14 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                             }
                         }
                     }
+                    var priorPreview:Map<String,SiteSearchResult>?=null
                     try{
                         if(AbSearchDiagnostics.mode(prefs)==AbSearchNetworkMode.NORMAL&&!force){
                             val saved=AbSearchCoordinator.cachedPreview(requestSources){site->
-                                AbSearchCache.getPreview(context,site,requestQuery)?.let{AbGlobalBookResults.nativeResult(it,requestQuery)}
+                                AbSearchCache.getPreview(context,site,requestQuery)
                             }
-                            if(saved.isNotEmpty() || openedCatalogueCard!=null)presentCached(saved)
+                            priorPreview=saved
+                            if(saved.isNotEmpty() || openedCatalogueCard!=null)presentCached(saved.mapValues{AbGlobalBookResults.nativeResult(it.value,requestQuery)})
                         }
                         if(!active())return@AbSearchTaskEffect
                         publishSearch(message="Сначала сверяю книгу и цикл по Author.Today и Литрес…")
@@ -1838,7 +1841,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                         }
                         if(target!=null)runCycle(target)
                         else {
-                            abRunUnifiedBookSearch(context,requestQuery,prefs,requestSources,refreshCached=true,onCached={saved->presentCached(saved)}){site,report->
+                            abRunUnifiedBookSearch(context,requestQuery,prefs,requestSources,refreshCached=true,priorPreview=priorPreview,onCached={saved->presentCached(saved)}){site,report->
                                 if(active()){
                                     val limited=report.copy(books=report.books.take(AB_SEARCH_LIMIT))
                                     withContext(Dispatchers.IO){limited.books.forEach{abRememberCatalog(prefs,it)}}
@@ -1869,6 +1872,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                     abExactCycleSeed(activeSearchBooks(),requestQuery)?.let{runCycle(it)}
                             }
                         }
+                        if(active())finishSearchMeasurement()
                     } finally {
                         if(active()){
                             unifiedQuery="";unifiedMerging=false;cycleLoading=false

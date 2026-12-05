@@ -44,6 +44,32 @@ private fun abTransferPhase(sample:AbDownloadStatus?):String=when(sample?.status
     else->"Ожидает запуска загрузки"
 }
 
+/** Monotonic per-job samples stay in memory; a resumed process starts with a fresh baseline. */
+internal data class AbTransferSample(val job:Long, val bytes:Long, val atMs:Long, val bytesPerSecond:Long) {
+    fun remainingSeconds(total:Long):Long? =
+        if (total <= bytes || bytesPerSecond <= 0) null else 1 + (total-bytes-1)/bytesPerSecond
+
+    fun label(total:Long):String? {
+        if (bytesPerSecond <= 0) return null
+        val speed = if (bytesPerSecond < 1024) "$bytesPerSecond Б/с" else
+            if (bytesPerSecond < 1024*1024) "${bytesPerSecond/1024} КиБ/с"
+            else String.format(java.util.Locale.getDefault(),"%.1f МиБ/с",bytesPerSecond/1048576.0)
+        val eta = remainingSeconds(total) ?: return speed
+        return "$speed · осталось ≈ " + formatDuration(eta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+
+    companion object {
+        fun observe(row:QueuedChapter, bytes:Long, now:Long):AbTransferSample {
+            val old=row.rate
+            if (old==null || old.job!=row.job || now<old.atMs || now-old.atMs>10000 || bytes<old.bytes)
+                return AbTransferSample(row.job,bytes,now,0)
+            if (bytes==old.bytes || now==old.atMs) return old
+            val speed=((bytes-old.bytes).toDouble()*1000/(now-old.atMs)).toLong()
+            return AbTransferSample(row.job,bytes,now,speed)
+        }
+    }
+}
+
 @Composable
 internal fun AbTransferLine(item:AbDownloadItem,theme:AbTheme) {
     val known=item.totalBytes>0
@@ -55,6 +81,7 @@ internal fun AbTransferLine(item:AbDownloadItem,theme:AbTheme) {
         else->"Загрузка отменена"
     },color=if(item.state==TrackState.ERROR) theme.error else theme.accent,fontSize=11.sp)
     if(item.state==TrackState.DOWNLOADING && (bytes>0L || item.phase=="Скачивается")) {
+        item.rate?.label(item.totalBytes)?.let { Text(it,color=theme.muted,fontSize=10.sp) }
         if(known) {
             val fraction=(bytes.toDouble()/item.totalBytes).toFloat().coerceIn(0f,1f)
             AbProgress(fraction,theme,Modifier.fillMaxWidth().padding(top=5.dp))
