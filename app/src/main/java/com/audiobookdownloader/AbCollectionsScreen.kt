@@ -186,7 +186,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
                     onClick={actions.openRef(ref)},onMenu={showMenu=true})
                 if(showMenu)AbCollectionBookMenu(ref,theme,expanded,{downloadBooks=listOf(ref)},
                     {abRemoveShelfBook(prefs,selected.name,ref)},{expanded=!expanded},{showMenu=false},
-                    onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{it.files.isNotEmpty()}?.let{local->{deleteFiles=local}})
+                    onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{abCanDeleteBookFiles(it)}?.let{local->{deleteFiles=local}})
                 if(expanded)AbCollectionContinuations(ref,books,prefs,data.version,theme,actions.openRef)
             }
             if(selected.books.isEmpty()) item {
