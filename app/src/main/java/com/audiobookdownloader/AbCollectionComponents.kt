@@ -141,9 +141,9 @@ internal fun abRemoveShelfBook(prefs:android.content.SharedPreferences,name:Stri
 
 @Composable
 internal fun AbCollectionBookCard(ref:BookRef,local:LibraryBook?,theme:AbTheme,
-    onOpen:()->Unit,onMenu:()->Unit) {
+    onOpen:()->Unit,onMenu:()->Unit,progress:AbBookTimeRules.Result?=null) {
     Box(Modifier.width(152.dp)) {
-        AbPoster(ref,local,theme,null,Modifier.fillMaxWidth(),onOpen)
+        AbPoster(ref,local,theme,progress,Modifier.fillMaxWidth(),onOpen)
         AbIconButton(AbIcon.MORE,"Действия: ${ref.title}",theme,
             Modifier.align(Alignment.TopEnd).padding(7.dp).abGlass(theme,16,opaque=true),onClick=onMenu)
     }
@@ -163,7 +163,7 @@ internal fun AbCollectionBookMenu(ref:BookRef,theme:AbTheme,expanded:Boolean,onD
 @Composable
 internal fun AbCollectionShelf(shelf:Shelf,books:List<LibraryBook>,prefs:android.content.SharedPreferences,
     version:Int,theme:AbTheme,onOpen:(BookRef)->Unit,onBookDownload:(BookRef)->Unit,onSelect:()->Unit,
-    onDownload:()->Unit,onRename:()->Unit,onDelete:()->Unit,onDeleteFiles:((LibraryBook)->Unit)?=null) {
+    onDownload:()->Unit,onRename:()->Unit,onDelete:()->Unit,onDeleteFiles:((LibraryBook)->Unit)?=null,playback:ServicePlaybackState=ServicePlaybackState()) {
     var expanded by androidx.compose.runtime.saveable.rememberSaveable(shelf.name){mutableStateOf<String?>(null)}
     var menu by remember(shelf.name){mutableStateOf(false)}
     var menuBook by remember(shelf.name){mutableStateOf<BookRef?>(null)}
@@ -182,13 +182,14 @@ internal fun AbCollectionShelf(shelf:Shelf,books:List<LibraryBook>,prefs:android
             AbButton("Скачать книги",theme,onClick=onDownload)
             if(listMode) {
                 shelf.books.take(3).forEach {ref ->
-                    AbBookRow(ref,abFindLocal(books,ref.title,ref.editionId),"",theme,onClick={onOpen(ref)},onMenu={menuBook=ref})
+                    val local=abFindLocal(books,ref.title,ref.editionId)
+                    AbBookRow(ref,local,"",theme,AbBookProgress.forRef(prefs,ref,local,playback),onClick={onOpen(ref)},onMenu={menuBook=ref})
                 }
                 if(shelf.books.size>3)AbButton("Все книги · ${shelf.books.size}",theme,onClick=onSelect)
             } else androidx.compose.foundation.lazy.LazyRow(Modifier.semantics{contentDescription="Книги коллекции: ${shelf.name}"},horizontalArrangement=Arrangement.spacedBy(9.dp)) {
                 itemsIndexed(shelf.books,key={i,ref->"$i:${bookRefIdentity(ref)}"}) {_,ref ->
-                    AbCollectionBookCard(ref,abFindLocal(books,ref.title,ref.editionId),theme,
-                        {onOpen(ref)},{menuBook=ref})
+                    val local=abFindLocal(books,ref.title,ref.editionId)
+                    AbCollectionBookCard(ref,local,theme,{onOpen(ref)},{menuBook=ref},AbBookProgress.forRef(prefs,ref,local,playback))
                 }
             }
         }

@@ -1,6 +1,9 @@
 package com.audiobookdownloader
 
 import android.content.SharedPreferences
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Row
@@ -34,9 +37,17 @@ internal fun confirmedVolumeOrder(prefs:SharedPreferences,books:List<BookRef>):L
 
 @Composable
 internal fun AbLibraryBatch(refs:List<BookRef>,books:List<LibraryBook>,data:AbScreenData,actions:AbActions,theme:AbTheme) {
+    var downloads by remember { mutableStateOf(emptyList<BookRef>()) }
+    AbLibraryBatchSelection(refs,books,theme,{downloads=it},actions.deleteBook)
+    if(downloads.isNotEmpty())AbCollectionDownloads(downloads,data.downloadedIndex,data.downloads,theme,
+        actions.downloadEdition,{downloads=emptyList()},onBatch=actions.downloadBatch)
+}
+
+@Composable
+internal fun AbLibraryBatchSelection(refs:List<BookRef>,books:List<LibraryBook>,theme:AbTheme,
+    download:(List<BookRef>)->Unit,delete:(LibraryBook,(Boolean,String)->Unit)->Unit) {
     var candidates by remember { mutableStateOf(emptyList<BookRef>()) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var downloads by remember { mutableStateOf(emptyList<BookRef>()) }
     var confirm by remember { mutableStateOf(emptyList<LibraryBook>()) }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -45,12 +56,10 @@ internal fun AbLibraryBatch(refs:List<BookRef>,books:List<LibraryBook>,data:AbSc
         selected=emptySet()
         error=""
     }
-    if(downloads.isNotEmpty())AbCollectionDownloads(downloads,data.downloadedIndex,data.downloads,theme,
-        actions.downloadEdition,{downloads=emptyList()},onBatch=actions.downloadBatch)
     if(confirm.isNotEmpty()) {
         val next=confirm.first()
         LaunchedEffect(running,next.bookId,next.folder) {
-            if(running)actions.deleteBook(next){ok,message->
+            if(running)delete(next){ok,message->
                 if(ok)confirm=confirm.drop(1) else {running=false;error=message}
                 if(confirm.isEmpty())running=false
             }
@@ -73,15 +82,17 @@ internal fun AbLibraryBatch(refs:List<BookRef>,books:List<LibraryBook>,data:AbSc
             }
             candidates.drop(page*12).take(12).forEach { ref ->
                 val id=bookRefIdentity(ref)
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Checkbox(id in selected,{checked->selected=if(checked) selected+id else selected-id})
+                Row(Modifier.toggleable(id in selected,role=Role.Checkbox){checked->
+                    selected=if(checked)selected+id else selected-id
+                },verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(id in selected,null)
                     val local=abFindLocal(books,ref.title,ref.editionId)
                     val display=abBookDisplay(ref,local)
                     Text(listOf(display.title,display.narrator.ifBlank{ref.url}).filter{it.isNotBlank()}.joinToString(" · "),color=theme.text,fontSize=14.sp)
                 }
             }
             AbButton("Скачать выбранные · "+chosen.size,theme,enabled=chosen.isNotEmpty()){
-                downloads=chosen;candidates=emptyList()
+                candidates=emptyList();download(chosen)
             }
             AbButton("Удалить файлы · "+targets.size,theme,enabled=targets.isNotEmpty() && targets.none{it.identityAmbiguous}){
                 confirm=targets;candidates=emptyList()

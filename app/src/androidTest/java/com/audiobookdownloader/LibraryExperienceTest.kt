@@ -275,6 +275,30 @@ class LibraryExperienceTest {
         } finally {p.edit().clear().commit()}
     }
 
+    @Test(timeout=30000) fun batchDeletionWaitsForConfirmationAndRetriesOnlyRemainingBooks(){
+        val refs=listOf("Первая","Вторая","Третья").map{BookRef(it,"","")}
+        val books=refs.map{ref->val folder=File(context.cacheDir,ref.title);LibraryBook(ref.title,folder,listOf(File(folder,"01.mp3")))}
+        val calls=mutableListOf<String>()
+        var failOnce=true
+        compose.setContent {
+            AbLibraryBatchSelection(refs,books,abTheme(2),{fail("Unexpected download")}){book,done->
+                calls.add(book.title)
+                val success=book.title!="Вторая" || !failOnce
+                if(!success)failOnce=false
+                done(success,if(success)"" else "Повторите")
+            }
+        }
+        compose.onNodeWithText("Выбрать книги").performClick()
+        compose.onNodeWithText("Первая").performClick()
+        compose.onNodeWithText("Вторая").performClick()
+        compose.onNodeWithText("Удалить файлы · 2").performClick()
+        compose.runOnIdle{assertTrue(calls.isEmpty())}
+        compose.onNodeWithText("Подтвердить удаление").performClick()
+        compose.onNodeWithText("Повторите").assertExists()
+        compose.onNodeWithText("Подтвердить удаление").performClick()
+        compose.runOnIdle{assertEquals(listOf("Первая","Вторая","Вторая"),calls)}
+    }
+
     @Test fun coverQuotaEvictsOldestAndKeepsActiveDownloads(){
         val folder=File(context.cacheDir,"cover-quota-"+UUID.randomUUID()).apply{mkdirs()}
         try {

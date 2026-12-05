@@ -13,6 +13,7 @@ internal class ListeningMeter {
     private var previousPosition=0
     private var recentAdvance=-1L
     private var verifiedPosition=0
+    private var verifiedSpeed=1f
 
     fun reset(){previousAt=-1;recentAdvance=-1;verifiedPosition=0}
 
@@ -25,14 +26,15 @@ internal class ListeningMeter {
         previousPosition=position
         if(!continuous)return 0
         recentAdvance=now
-        verifiedPosition=position
+        verifiedPosition=position;verifiedSpeed=speed
         return minOf(elapsed,(advance.toDouble()/speed).roundToLong())
     }
 
     fun reachedEnd(now:Long,duration:Int):Boolean {
         val tolerance=minOf(1200,duration/10)
         return duration>0 && recentAdvance>=0 && now-recentAdvance in 0..1500 &&
-            verifiedPosition in (duration-tolerance)..(duration+250L)
+            verifiedPosition.toLong() in (duration.toLong()-tolerance)..(duration+250L) &&
+            duration-verifiedPosition <= (now-recentAdvance)*verifiedSpeed+100
     }
 }
 

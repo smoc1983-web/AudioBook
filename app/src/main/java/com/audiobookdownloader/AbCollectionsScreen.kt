@@ -179,7 +179,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             itemsIndexed(shelves,key={_,shelf->shelf.name}) {_,shelf ->
                 AbCollectionShelf(shelf,books,prefs,data.version,theme,actions.openRef,{downloadBooks=listOf(it)},
                     {selectedShelf=shelf.name},{downloadBooks=shelf.books.toList()},
-                    {oldName=shelf.name;name=shelf.name;editing=true},{deleting=shelf.name},onDeleteFiles={deleteFiles=it})
+                    {oldName=shelf.name;name=shelf.name;editing=true},{deleting=shelf.name},onDeleteFiles={deleteFiles=it},playback=data.playback)
             }
         } else {
             itemsIndexed(selected.books,key={index,ref->"$index:${bookRefIdentity(ref)}"}) {_,ref ->
