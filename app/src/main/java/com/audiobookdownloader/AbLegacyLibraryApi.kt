@@ -80,7 +80,7 @@ fun loadShelves(
 fun saveShelves(
     prefs: android.content.SharedPreferences,
     shelves: List<Shelf>
-) = LibraryCollections.saveShelves(prefs, shelves)
+) { LibraryCollections.saveShelves(prefs, shelves) }
 
 /*
  * Создаёт полку, если такой ещё нет. Возвращает false при пустом

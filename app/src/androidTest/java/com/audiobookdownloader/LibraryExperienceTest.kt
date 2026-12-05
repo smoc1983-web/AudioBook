@@ -214,7 +214,7 @@ class LibraryExperienceTest {
         val shelves=listOf(Shelf("Полка",listOf(BookRef(title,"",""))))
         try {
             assertFalse(AutomaticProgressBackups.enabled(fixture))
-            assertTrue(saveShelves(p,shelves))
+            assertTrue(LibraryCollections.saveShelves(p,shelves))
             p.edit().putInt(bookProgressPositionKey(title),54321).putBoolean(AbListeningFeatures.LIBRARY_FILTERS,false)
                 .putStringSet("search_enabled_sources",setOf("А","Б")).putInt("download_parallel_chapters",2).commit()
             AutomaticProgressBackups.beforeInstall(fixture)
