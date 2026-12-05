@@ -79,29 +79,40 @@ class EngineComparisonTest {
                             }
                             val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
                             val eqAvailable = PlaybackService.state.value.eqAvailable
-                            if (round == 2) {
-                                checkScreenOffPlayback(context, title)
-                            }
                             report.appendText(JSONObject().put("engine", engine).put("mode", kind).put("round", round)
                                 .put("serviceStartedMs", startedState).put("firstPublishedPositionMs", firstProgress)
                                 .put("observedBufferingMs", observedBuffering).put("processCpuMs", cpuMs)
                                 .put("audioSession", sessionId).put("eqAvailable", eqAvailable)
-                                .put("screenOffTested", round == 2).put("appPssKiB", memory.totalPss).toString() + "\n")
+                                .put("appPssKiB", memory.totalPss).toString() + "\n")
                         }
                     }
                 } finally { finishPlaybackFixture(context) }
             }
         } finally { file.delete() }
     }
-    private fun checkScreenOffPlayback(context: Context, title: String) {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    @Test fun onlineProgressWithActivityClosedAndScreenOff() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assumeTrue("Requires paired engine QA fixture", InstrumentationRegistry.getArguments().containsKey("qaEngine"))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val device = UiDevice.getInstance(instrumentation)
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val before = PlaybackService.state.value.positionMs
-        val attrs = context.getSharedPreferences("audiobook_downloader", 0)
-        saveEqSettings(attrs, eqBookKey(title), EqSettings(1, 0))
-        PlaybackService.refreshSettings(context)
+        val title = "QA background"
+        val prefs = context.getSharedPreferences("audiobook_downloader", 0)
+        val source = "http://127.0.0.1:8765/chapter.wav"
+        saveEqSettings(prefs, eqBookKey(title), EqSettings(1, 0))
         try {
+            // Close the real Activity while the screen is still on. The audio service must continue.
+            ActivityScenario.launch(MainActivity::class.java).use {
+                PlaybackService.play(context, title, "online", listOf(ServiceTrack("01", source, 40000)), 0)
+                val until = SystemClock.elapsedRealtime() + 30000
+                while (PlaybackService.state.value.let { it.bookTitle != title || it.positionMs < 500 }) {
+                    check(SystemClock.elapsedRealtime() < until) { "Chapter did not start" }
+                    SystemClock.sleep(75)
+                }
+            }
             device.sleep()
+            val before = PlaybackService.state.value.positionMs
             val until = SystemClock.elapsedRealtime() + 12000
             while (true) {
                 val state = PlaybackService.state.value
@@ -114,8 +125,8 @@ class EngineComparisonTest {
         } finally {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
-            attrs.edit().remove(eqBookKey(title)).apply()
+            PlaybackService.stop(context, true)
+            prefs.edit().remove(eqBookKey(title)).apply()
         }
     }
-
 }

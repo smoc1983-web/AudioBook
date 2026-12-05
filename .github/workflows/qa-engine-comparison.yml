@@ -41,6 +41,12 @@ jobs:
             cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$dest/test.apk"
             stat -c %s app/build/outputs/apk/release/app-release-unsigned.apk | tee "$dest/release-bytes.txt"
           done
+      - name: Save separate debug APKs for hardware checks
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa01-device-pair
+          path: ${{ runner.temp }}/engine-comparison/*/app.apk
       - name: Compare offline and online playback and service regressions
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -51,12 +57,6 @@ jobs:
           emulator-boot-timeout: 480
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           script: bash scripts/qa-engine/run-device.sh
-      - name: Save separate debug APKs for hardware checks
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: qa01-device-pair
-          path: ${{ runner.temp }}/engine-comparison/*/app.apk
       - name: Summarize measured trials
         if: always()
         run: |
