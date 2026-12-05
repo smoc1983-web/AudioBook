@@ -51,6 +51,14 @@ jobs:
           emulator-boot-timeout: 480
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           script: bash scripts/qa-engine/run-device.sh
+      - name: Summarize measured trials
+        if: always()
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/engine-comparison"
+          if [[ -s "$root/platform/samples.jsonl" && -s "$root/media3/samples.jsonl" ]]; then
+            python3 scripts/qa-engine/summary.py "$root" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

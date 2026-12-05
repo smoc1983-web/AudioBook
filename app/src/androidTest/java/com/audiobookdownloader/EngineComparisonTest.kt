@@ -2,11 +2,13 @@ package com.audiobookdownloader
 
 import android.content.Context
 import android.os.Debug
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -62,18 +64,29 @@ class EngineComparisonTest {
                             }
                             val cpuMs = Process.getElapsedCpuTime() - cpuStart
                             val serviceClass = PlaybackService::class.java
+                            var sessionId = 0
                             instrumentation.runOnMainSync {
                                 val instance = serviceClass.getDeclaredField("instance").apply { isAccessible = true }.get(null)
                                 val player = serviceClass.getDeclaredField("mediaPlayer").apply { isAccessible = true }.get(instance)
                                 val expected = if (engine == "platform") "android.media.MediaPlayer"
                                                else "com.audiobookdownloader.QaExoPlayer"
                                 assertEquals("Actual service backend", expected, player.javaClass.name)
+                                val effects = serviceClass.getDeclaredField("audioFx").apply { isAccessible = true }
+                                    .get(instance) as AudioFx
+                                sessionId = effects.sessionId
+                                assertEquals((player as ServicePlaybackEngine).audioSessionId, sessionId)
+                                assertTrue("An audio session is required for effects", sessionId > 0)
                             }
                             val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+                            val eqAvailable = PlaybackService.state.value.eqAvailable
+                            if (round == 2) {
+                                checkScreenOffPlayback(context, title)
+                            }
                             report.appendText(JSONObject().put("engine", engine).put("mode", kind).put("round", round)
                                 .put("serviceStartedMs", startedState).put("firstPublishedPositionMs", firstProgress)
                                 .put("observedBufferingMs", observedBuffering).put("processCpuMs", cpuMs)
-                                .put("appPssKiB", memory.totalPss).toString() + "\n")
+                                .put("audioSession", sessionId).put("eqAvailable", eqAvailable)
+                                .put("screenOffTested", round == 2).put("appPssKiB", memory.totalPss).toString() + "\n")
                             PlaybackService.stop(context, true)
                             val stopAt = SystemClock.elapsedRealtime()
                             while (PlaybackService.state.value.hasSelection) {
@@ -86,4 +99,29 @@ class EngineComparisonTest {
             }
         } finally { file.delete() }
     }
+    private fun checkScreenOffPlayback(context: Context, title: String) {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val before = PlaybackService.state.value.positionMs
+        val attrs = context.getSharedPreferences("audiobook_downloader", 0)
+        saveEqSettings(attrs, eqBookKey(title), EqSettings(1, 0))
+        PlaybackService.refreshSettings(context)
+        try {
+            device.sleep()
+            val until = SystemClock.elapsedRealtime() + 12000
+            while (true) {
+                val state = PlaybackService.state.value
+                assertTrue(state.error, state.error.isBlank())
+                if (!power.isInteractive && state.bookTitle == title && state.isPlaying &&
+                    state.trackIndex == 0 && state.positionMs >= before + 2000) break
+                check(SystemClock.elapsedRealtime() < until) { "No progress with screen off: $state" }
+                SystemClock.sleep(75)
+            }
+        } finally {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            attrs.edit().remove(eqBookKey(title)).apply()
+        }
+    }
+
 }
