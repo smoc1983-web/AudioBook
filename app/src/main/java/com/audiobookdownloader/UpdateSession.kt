@@ -108,7 +108,7 @@ internal class UpdateSession(val target:File,private val factory:()->UpdateBacke
             state=state.copy(busy=false,message=message,busyLabel="",
                 release=if(operation==Operation.CHECK&&(failure!=null||running.cancelled))null else release,
                 rejectedCachedApk=when {
-                    operation==Operation.INSTALL&&failure!=null -> true
+                    operation==Operation.INSTALL&&failure!=null -> failure !is AutomaticProgressBackups.UpdateBackupFailure
                     operation==Operation.DOWNLOAD&&failure==null&&!running.cancelled -> false
                     else -> state.rejectedCachedApk
                 })

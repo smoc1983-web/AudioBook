@@ -1,26 +1,18 @@
 package com.audiobookdownloader
 
 import kotlinx.coroutines.ensureActive
-import androidx.compose.foundation.layout.size
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import android.media.MediaMetadataRetriever
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import androidx.compose.foundation.layout.width
 
 // Shared thumbnails survive lazy-list recycling and tab changes. All disk/network work runs on IO.
 internal object AbCoverStore {
     private const val MAX_DOWNLOAD = 10L * 1024L * 1024L
-    private const val MAX_DISK = 48L * 1024L * 1024L
     private val memory = object : android.util.LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
     }
@@ -235,7 +227,7 @@ internal object AbCoverStore {
             var connection: HttpURLConnection? = null
             var temp: File? = null
             try {
-                if (!folder.exists() && !folder.mkdirs()) return null
+                if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return null
                 connection=SourceHttp.open(url,buildMap {
                     put("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");put("Accept","image/jpeg,image/png,image/webp,image/*;q=0.8")
                     if(NetworkAddressRules.accepts(page))put("Referer",NetworkAddressRules.referrer(page))
@@ -257,77 +249,10 @@ internal object AbCoverStore {
                     }
                 } }
                 val bitmap = decode(edge) { target.inputStream() } ?: return null
-                if (!target.renameTo(file)) target.delete()
-                var bytes = folder.listFiles()?.sumOf { it.length() } ?: 0L
-                if (bytes > MAX_DISK) folder.listFiles()?.filter { it != file && !it.name.endsWith(".tmp") }
-                    ?.sortedBy { it.lastModified() }?.forEach {
-                        if (bytes > MAX_DISK) { val length = it.length(); if (it.delete()) bytes -= length }
-                    }
+                CoverDiskQuota.publish(target,file)
                 return bitmap
             } catch (error: Exception) {if(error is kotlinx.coroutines.CancellationException)throw error;return null}
             finally { temp?.delete(); try { connection?.disconnect() } catch (_: Exception) { } }
         }
     }
-}
-
-/** Called by the background library scan, never while composing a scrolling row. */
-internal fun abLibraryCoverMetadata(book: LibraryBook): LibraryBook {
-    val preferred = setOf("cover", "folder", "front", "обложка")
-    val cover = try {
-        book.folder.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp") }
-            ?.sortedWith(compareBy<File> { if (it.nameWithoutExtension.lowercase() in preferred) 0 else 1 }
-                .thenBy { it.name.lowercase() })?.firstOrNull()
-    } catch (_: Exception) { null }
-    return book.copy(coverFilePath = cover?.absolutePath.orEmpty(), coverRevision = cover?.lastModified() ?: 0L)
-}
-
-internal fun abCoverIdentity(title: String): String = safeFileName(cleanBookTitle(title))
-    .lowercase(java.util.Locale.ROOT).replace(Regex("\\s+")," ").trim()
-
-private fun abCoverFileId(title: String): String = java.security.MessageDigest.getInstance("SHA-256")
-    .digest(abCoverIdentity(title).toByteArray(Charsets.UTF_8)).joinToString("") {"%02x".format(it.toInt() and 255)}
-
-/** Runs only on IO. Recovers older metadata without changing favourites or shelves. */
-internal fun abRecoverCoverRef(context: Context,title: String,direct: String,page: String,folder: String): BookRef {
-    val prefs=context.getSharedPreferences("audiobook_downloader",Context.MODE_PRIVATE)
-    var cover=direct.takeUnless {isBadCoverUrl(it)}.orEmpty()
-    var url=page
-    fun merge(ref: BookRef) {
-        if(url.isBlank()) url=ref.url
-        if(cover.isBlank() && !isBadCoverUrl(ref.cover)) cover=ref.cover
-    }
-    merge(bookRefFor(prefs,title))
-    if((url.isBlank() || cover.isBlank()) && title.isNotBlank()) {
-        val identity=abCoverIdentity(title)
-        prefs.all.forEach {(key,value)->
-            if(value is String) {
-                if(url.isBlank() && key.startsWith("book_url_") && abCoverIdentity(key.removePrefix("book_url_"))==identity) url=value
-                if(cover.isBlank() && key.startsWith("book_cover_") && abCoverIdentity(key.removePrefix("book_cover_"))==identity && !isBadCoverUrl(value)) cover=value
-            }
-        }
-        (loadBookRefs(prefs,FAVORITES_KEY)+loadShelves(prefs).flatMap{it.books})
-            .filter {abCoverIdentity(it.title)==identity}.forEach {merge(it)}
-        val files=listOf(File(File(context.filesDir,"book-covers"),abCoverFileId(title)+".json"),
-            File(folder.ifBlank {File(libraryRoot(),safeFileName(title)).path},"book_metadata.json"))
-        files.forEach {file->try {
-            if(file.length() in 1L..65536L) {
-                val json=JSONObject(file.readText())
-                if(json.optString("format")=="AudioBookMetadata" && abCoverIdentity(json.optString("title"))==identity)
-                    merge(BookRef(title,json.optString("url"),json.optString("cover")))
-            }
-        } catch(_:Exception) {}}
-    }
-    return BookRef(title,url,cover)
-}
-
-private fun abWriteBookMetadata(file: File,json: JSONObject) {
-    var temp: File?=null
-    try {
-        val parent=file.parentFile ?: return
-        if(!parent.exists() && !parent.mkdirs()) return
-        val target=File.createTempFile("metadata-",".tmp",parent)
-        temp=target
-        target.writeText(json.toString())
-        target.renameTo(file)
-    } catch(_:Exception) {} finally {temp?.delete()}
 }

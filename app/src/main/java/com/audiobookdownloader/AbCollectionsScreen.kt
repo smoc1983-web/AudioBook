@@ -154,8 +154,10 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
     var deleting by remember {mutableStateOf<String?>(null)}
     val shelves=remember(data.version) {loadShelves(prefs)}
     val selected=shelves.firstOrNull{it.name==selectedShelf}
+    androidx.compose.runtime.CompositionLocalProvider(LocalAbDeviceStatus provides true) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
+            prefs.getString(LibraryCollections.SHELF_WARNING,null)?.let{Text(it,color=theme.error)}
             Row(verticalAlignment=Alignment.CenterVertically) {
                 if(selected!=null) AbIconButton(AbIcon.BACK,"Все коллекции",theme,onClick={selectedShelf=null})
                 Text(selected?.name ?: "Мои коллекции",color=theme.text,fontSize=25.sp,fontWeight=FontWeight.Bold,
@@ -168,6 +170,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             }
             if(selected!=null && selected.books.isNotEmpty())AbButton("Скачать книги",theme){downloadBooks=selected.books.toList()}
 
+            if(selected!=null && selected.books.isNotEmpty())AbLibraryBatch(selected.books,books,data,actions,theme)
         }
         if(selected==null) {
             if(shelves.isEmpty()) item {
@@ -176,23 +179,25 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             itemsIndexed(shelves,key={_,shelf->shelf.name}) {_,shelf ->
                 AbCollectionShelf(shelf,books,prefs,data.version,theme,actions.openRef,{downloadBooks=listOf(it)},
                     {selectedShelf=shelf.name},{downloadBooks=shelf.books.toList()},
-                    {oldName=shelf.name;name=shelf.name;editing=true},{deleting=shelf.name},onDeleteFiles={deleteFiles=it})
+                    {oldName=shelf.name;name=shelf.name;editing=true},{deleting=shelf.name},onDeleteFiles={deleteFiles=it},playback=data.playback)
             }
         } else {
             itemsIndexed(selected.books,key={index,ref->"$index:${bookRefIdentity(ref)}"}) {_,ref ->
                 var expanded by androidx.compose.runtime.saveable.rememberSaveable(selected.name,bookRefIdentity(ref)){mutableStateOf(false)}
                 var showMenu by remember{mutableStateOf(false)}
-                AbBookRow(ref,abFindLocal(books,ref.title,ref.editionId),"",theme,
+                val local=abFindLocal(books,ref.title,ref.editionId)
+                AbBookRow(ref,local,"",theme,AbBookProgress.forRef(prefs,ref,local,data.playback),
                     onClick={actions.openRef(ref)},onMenu={showMenu=true})
                 if(showMenu)AbCollectionBookMenu(ref,theme,expanded,{downloadBooks=listOf(ref)},
                     {abRemoveShelfBook(prefs,selected.name,ref)},{expanded=!expanded},{showMenu=false},
-                    onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{it.files.isNotEmpty()}?.let{local->{deleteFiles=local}})
+                    onDeleteFiles=abFindLocal(books,ref.title,ref.editionId)?.takeIf{abCanDeleteBookFiles(it)}?.let{local->{deleteFiles=local}})
                 if(expanded)AbCollectionContinuations(ref,books,prefs,data.version,theme,actions.openRef)
             }
             if(selected.books.isEmpty()) item {
                 Text("Добавьте книги через меню карточки → «Добавить в коллекцию».",color=theme.muted,fontSize=14.sp)
             }
         }
+    }
     }
     if(management)AbDialog("Коллекции",theme,{management=false}) {
         AbButton("Настроить уведомления о продолжениях",theme){management=false;continuationSettings=true}
@@ -209,7 +214,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             val previous=oldName
             val ok=if(previous==null) createShelf(prefs,name) else renameShelf(prefs,previous,name)
             if(ok) {if(selectedShelf==previous) selectedShelf=name.trim();editing=false}
-            else Toast.makeText(context,"Такое название уже есть",Toast.LENGTH_SHORT).show()
+            else Toast.makeText(context,prefs.getString(LibraryCollections.SHELF_WARNING,null) ?: "Такое название уже есть",Toast.LENGTH_LONG).show()
         }
     }
     deleting?.let {value -> AbDialog("Удалить коллекцию?",theme,{deleting=null}) {

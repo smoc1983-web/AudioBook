@@ -298,6 +298,10 @@ class PlaybackService : Service() {
     private var resumeAfterFocus = false
     private var duckVolume = 1f
     private var pausedAt = 0L
+    private val listeningMeter=ListeningMeter()
+    private val listeningStats by lazy { ListeningStatistics(playbackPrefs) }
+    private var listeningEdition=""
+    private var bufferingForStatistics=false
     private var pendingSeek: Int? = null
     private var sleepEndAt = 0L
     private var sleepRestartSeconds = 0
@@ -411,6 +415,7 @@ class PlaybackService : Service() {
             if (isPlaying) {
                 val previous = positionMs
                 readPosition()
+                sampleListening()
                 if (rankedPlaybackGeneration != generation && positionMs > previous && sourceType == "online") {
                     rankedPlaybackGeneration = generation
                     playlist.getOrNull(trackIndex)?.let { track ->
@@ -634,6 +639,7 @@ class PlaybackService : Service() {
         pausedAt = 0L
         playWhenReady = autoPlay
         trackIndex = index
+        listeningEdition=item.editionId.ifBlank{StableProgress.edition(playbackPrefs,bookTitle,playlist)}
         trackTitle = item.title.ifBlank { "Глава" }
         positionMs = startPosition.coerceAtLeast(0)
         durationMs = item.durationMs.coerceAtLeast(0)
@@ -699,6 +705,7 @@ class PlaybackService : Service() {
                 if (token == generation && it === mediaPlayer && !isLoading) {
                     pendingSeek = null
                     readPosition()
+                    listeningMeter.reset();sampleListening()
                     trace("Перемотка завершилась")
                     persistState(); publish()
                 }
@@ -709,11 +716,15 @@ class PlaybackService : Service() {
             player.setOnInfoListener {current,what,_ ->
                 if(token==generation&&current===mediaPlayer&&!stopped) {
                     if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START) {
+                        bufferingForStatistics=true
+                        listeningMeter.reset()
                         playbackNote="Ожидание данных аудио…"
                         trace("Началась буферизация")
                         publish()
                     } else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                         playbackNote=""
+                        bufferingForStatistics=false
+                        readPosition();sampleListening()
                         trace("Буферизация завершилась")
                         publish()
                     }
@@ -782,6 +793,7 @@ class PlaybackService : Service() {
             pausedAt = 0L
             player.start()
             isPlaying = true
+            sampleListening()
             playbackNote = ""
             trace("Воспроизведение началось")
             trace("Канал MEDIA / SPEECH; "+AbMediaSound.describe(this))
@@ -799,6 +811,7 @@ class PlaybackService : Service() {
         playWhenReady = false
         try { if (!isLoading && mediaPlayer?.isPlaying == true) mediaPlayer?.pause() } catch (_: Exception) {}
         readPosition()
+        sampleListening();listeningMeter.reset();listeningStats.flush()
         if (isPlaying && pausedAt == 0L) pausedAt = SystemClock.elapsedRealtime()
         isPlaying = false
         if (releaseFocus) abandonFocus()
@@ -808,6 +821,7 @@ class PlaybackService : Service() {
 
     private fun seekPlayback(requested: Long,record:Boolean=true) {
         readPosition()
+        sampleListening();listeningMeter.reset()
         val previous=positionMs
         val maximum = if (durationMs > 0) durationMs else Int.MAX_VALUE
         positionMs = requested.coerceIn(0L, maximum.toLong()).toInt()
@@ -861,13 +875,24 @@ class PlaybackService : Service() {
         else { setTimer(0, false); pausePlayback(); playWhenReady=true; advanceQueue() }
     }
 
+    private fun sampleListening() {
+        if(!isPlaying || isLoading || bufferingForStatistics || pendingSeek!=null || listeningEdition.isBlank())return
+        val ms=listeningMeter.sample(SystemClock.elapsedRealtime(),positionMs,playbackSpeed)
+        if(ms>0)listeningStats.add(bookTitle,listeningEdition,ms,System.currentTimeMillis())
+    }
+
     private fun completeTrack() {
         trace("MediaPlayer сообщил об окончании главы")
+        readPosition();sampleListening()
+        val verifiedEnd=listeningMeter.reachedEnd(SystemClock.elapsedRealtime(),
+            maxOf(durationMs,playlist.getOrNull(trackIndex)?.durationMs ?: 0))
         isPlaying = false
         positionMs = durationMs
-        if(LibraryExperienceRules.completedEdition(trackIndex,playlist.size,
-            EditionMetadata.read(playbackPrefs,bookTitle,playlist.firstOrNull()?.editionId?.ifBlank{EditionMetadata.current(playbackPrefs,bookTitle)} ?: EditionMetadata.current(playbackPrefs,bookTitle)).total,EditionDownloadRules.isPreview(bookTitle,playlist.map{it.src})))
+        if(verifiedEnd && LibraryExperienceRules.completedEdition(trackIndex,playlist.size,
+            EditionMetadata.read(playbackPrefs,bookTitle,playlist.firstOrNull()?.editionId?.ifBlank{EditionMetadata.current(playbackPrefs,bookTitle)} ?: EditionMetadata.current(playbackPrefs,bookTitle)).total,EditionDownloadRules.isPreview(bookTitle,playlist.map{it.src}))) {
             StableProgress.completed(playbackPrefs,bookTitle,playlist)
+            listeningStats.flush(finished=true)
+        }
         persistState()
         if(stopForExpiredTimer(SystemClock.elapsedRealtime()))return
         if (sleepChapterTarget == chapterKey()) {
@@ -1073,6 +1098,7 @@ class PlaybackService : Service() {
     }
 
     private fun releasePlayer() {
+        listeningMeter.reset();listeningStats.flush();bufferingForStatistics=false
         refreshJob?.cancel()
         refreshJob = null
         generation++

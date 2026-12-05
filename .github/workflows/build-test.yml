@@ -167,5 +167,6 @@ jobs:
             app/build/test-results/
             app/build/outputs/androidTest-results/
             dist-test/test-update.json
+            dist-test/performance/
           if-no-files-found: warn
           retention-days: 14

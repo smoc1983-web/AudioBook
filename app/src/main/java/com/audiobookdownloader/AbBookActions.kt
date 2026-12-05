@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import java.io.File
 import androidx.compose.ui.Alignment
 
 @Composable
@@ -139,8 +138,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
     val favorite=remember(version,ref) {loadBookRefs(prefs,FAVORITES_KEY).any{bookRefIdentity(it)==bookRefIdentity(ref)}}
     val queue=remember(version) {loadQueue(prefs)}
     val queueTitle=local?.title ?: ref.title
-    val canDelete=local?.files?.isNotEmpty()==true
-    val deleteTarget=local ?: LibraryBook(ref.title,File(libraryRoot(),safeFileName(ref.title)),emptyList())
+    val canDelete=abCanDeleteBookFiles(local)
     AbDialog(if(confirmDelete&&canDelete) "Удалить книгу?" else "Действия с книгой",theme,{if(!deleting)dismiss()}) {
         val display=BookMetadata.ref(prefs,ref,local)
         Text(display.title,color=theme.text,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
@@ -155,7 +153,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
             AbButton(if(deleting) "Удаляем…" else "Удалить скачанные файлы",theme,enabled=!deleting) {
                 deleting=true;deleteMessage=""
-                actions.deleteBook(deleteTarget) {success,message ->
+                actions.deleteBook(requireNotNull(local)) {success,message ->
                     deleting=false;deleteMessage=message
                     if(success)dismiss()
                 }
@@ -169,10 +167,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
             AbMenuEditionDownload(ref,local,index,downloads,theme,actions.downloadEdition)
             if(local!=null&&!local.identityAmbiguous)AbButton("Изменить сведения",theme){editMetadata=true}
-            AbButton("Добавить в коллекцию",theme,onClick=onShelf)
-            loadShelves(prefs).filter{it.books.any{book->bookRefIdentity(book)==bookRefIdentity(ref)}}.forEach{collection ->
-                AbButton("Убрать из коллекции «${collection.name}»",theme){abRemoveShelfBook(prefs,collection.name,ref)}
-            }
+            AbBookCollectionActions(ref,prefs,theme,version,onShelf)
             AbButton(if(moreActions) "Скрыть другие действия" else "Другие действия",theme){moreActions=!moreActions}
             if(moreActions) {
             AbButton(if(favorite) "Убрать из избранного" else "В избранное",theme){toggleFavorite(prefs,ref)}
@@ -199,7 +194,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
                 dismiss();actions.openSite(BookLink(ref.title,ref.url,ref.cover),ref.url)
             }
             }
-            if(canDelete)AbButton("Удалить скачанные файлы",theme){confirmDelete=true}
+            AbDeleteBookFilesAction(local,theme){confirmDelete=true}
         }
     }
 }
@@ -219,6 +214,28 @@ internal fun AbShelfPicker(ref: BookRef,prefs: android.content.SharedPreferences
         AbButton("Создать и добавить",theme,primary=true,enabled=name.isNotBlank()) {
             if(createShelf(prefs,name,ref)) {name="";dismiss()}
             else Toast.makeText(context,"Такое название уже есть",Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+internal fun abCanDeleteBookFiles(local:LibraryBook?)=local?.files?.isNotEmpty()==true
+
+@Composable
+internal fun AbDeleteBookFilesAction(local:LibraryBook?,theme:AbTheme,onDelete:()->Unit){
+    if(abCanDeleteBookFiles(local))AbButton("Удалить скачанные файлы",theme,onClick=onDelete)
+}
+
+@Composable
+internal fun AbBookCollectionActions(ref:BookRef,prefs:android.content.SharedPreferences,theme:AbTheme,
+    version:Int,onShelf:()->Unit){
+    var memberships by remember(prefs,ref,version){
+        mutableStateOf(loadShelves(prefs).filter{shelf->shelf.books.any{bookRefIdentity(it)==bookRefIdentity(ref)}})
+    }
+    if(memberships.isEmpty())AbButton("Добавить в коллекцию",theme,onClick=onShelf)
+    else memberships.forEach{collection->
+        AbButton("Убрать из коллекции «${collection.name}»",theme){
+            abRemoveShelfBook(prefs,collection.name,ref)
+            memberships=loadShelves(prefs).filter{shelf->shelf.books.any{bookRefIdentity(it)==bookRefIdentity(ref)}}
         }
     }
 }

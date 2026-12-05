@@ -15,11 +15,14 @@ internal data class BackupPreview(val values:Map<String,Any>,val chapters:Int,va
 /** Explicit allowlist: access tokens, Android jobs, signing data and URI grants never enter a backup. */
 internal object LibraryBackup {
     private const val MAX_MANIFEST=4*1024*1024
-    private val strings=setOf(FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY,"listening_history",EQ_GLOBAL_KEY)
-    private val ints=setOf("glass_theme","rewind_after_pause_sec","sleep_sched_from","sleep_sched_to","sleep_sched_minutes","last_sleep_seconds","sleep_fade_seconds","experience_seek_short","experience_seek_long")
-    private val flags=setOf("speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
+    private val strings=setOf(FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY,"listening_history",EQ_GLOBAL_KEY,"search_source")
+    private val ints=setOf("download_parallel_chapters","glass_theme","rewind_after_pause_sec","sleep_sched_from","sleep_sched_to","sleep_sched_minutes","last_sleep_seconds","sleep_fade_seconds","experience_seek_short","experience_seek_long")
+    private val flags=setOf(AbListeningFeatures.LIBRARY_FILTERS,AbListeningFeatures.ELAPSED,AbListeningFeatures.CHAPTER_REMAINING,AbListeningFeatures.BOOK_REMAINING,AbListeningFeatures.TOOLS,"speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
     private val floats=setOf("playback_speed","appearance_dim","appearance_card_opacity","appearance_text_scale")
     private fun type(key:String):String?=when {
+        key=="search_enabled_sources"->"stringSet"
+        key.startsWith(ListeningStatistics.BOOK)->"string"
+        key.startsWith(ListeningStatistics.DAY)->"long"
         key.startsWith("book_cover_revision_")->"long"
         key in strings||listOf(BookMetadata.PREFIX,"book_identity_v3_","book_url_","book_cover_","book_author_","bookmarks_","eq_book_","book_progress_identity_","book_edition_revision_","book_chapter_titles_","book_local_edition_","book_completed_chapters_").any{key.startsWith(it)}->"string"
         key in ints||key.startsWith("book_progress_")||key.startsWith("book_total_")||key.startsWith("book_duration_")||key.startsWith("book_chapter_duration_")->"int"
@@ -31,7 +34,7 @@ internal object LibraryBackup {
         val values=JSONObject()
         for((key,value) in c.getSharedPreferences("audiobook_downloader",0).all) {
             val t=type(key)?:continue
-            if(value!=null)values.put(key,JSONObject().put("type",t).put("value",value))
+            if(value!=null)values.put(key,JSONObject().put("type",t).put("value",if(value is Set<*>)JSONArray(value.toList()) else value))
         }
         val files=JSONArray();val seen=mutableSetOf<String>();val queue=if(audio)AbPersistentDownloads.entries(c).associateBy{it.key} else emptyMap()
         if(audio)for(book in books)for(file in book.files) {
@@ -89,8 +92,17 @@ internal object LibraryBackup {
         for(key in obj.keys()) {
             val expected=type(key)?:continue;val row=obj.getJSONObject(key);require(row.getString("type")==expected){"Неверный тип настройки: $key"}
             val value:Any=when(expected) {
-                "string"->row.getString("value").also {
+                "stringSet"->row.getJSONArray("value").let{a->
+                    require(a.length()<=100)
+                    (0 until a.length()).map{a.get(it) as String}.onEach{require(it.length<=256)}.toSet()
+                }
+                "string"->(row.get("value") as String).also {
                     require(it.length<=1024*1024)
+                    if(key==SHELVES_KEY)LibraryCollections.decodeShelves(it)
+                    if(key.startsWith(ListeningStatistics.BOOK)) {
+                        val book=JSONObject(it)
+                        require(book.getString("title").isNotBlank() && book.getLong("ms")>=0 && book.getLong("last")>=0)
+                    }
                     if(key.startsWith(BookMetadata.PREFIX))BookMetadata.decode(key.removePrefix(BookMetadata.PREFIX),it)
                     if(key in setOf(FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY)||key.startsWith("bookmarks_")) {
                         val array=JSONArray(it);require(array.length()<=10000)
@@ -111,6 +123,7 @@ internal object LibraryBackup {
             }
             values[key]=value
         }
+        require(AutomaticProgressBackups.validMetadata(values)){"Повреждены сведения об издании или позиция главы"}
         val chapters=root.optInt("chapters");require(chapters in 0..30000)
         val files=root.getJSONArray("files");require(files.length()==chapters)
         val expected=linkedMapOf<String,Long>();val hashes=linkedMapOf<String,String>()
@@ -194,8 +207,11 @@ internal object LibraryBackup {
             when(value){null->edit.remove(key);is String->edit.putString(key,value);is Int->edit.putInt(key,value);is Long->edit.putLong(key,value);is Boolean->edit.putBoolean(key,value);is Float->edit.putFloat(key,value);is Set<*>->edit.putStringSet(key,value.filterIsInstance<String>().toSet())}
         }
         val edit=prefs.edit();for((key,value) in checked.values)set(edit,key,value)
+        (checked.values[SHELVES_KEY] as? String)?.let{LibraryCollections.restoredShelves(edit,it)}
         if(!edit.commit()) {
-            val rollback=prefs.edit();for(key in checked.values.keys)set(rollback,key,before[key]);rollback.commit()
+            val rollback=prefs.edit();for(key in checked.values.keys)set(rollback,key,before[key]);if(SHELVES_KEY in checked.values) {
+                for(key in listOf(LibraryCollections.VERIFIED_SHELVES,LibraryCollections.SHELF_WARNING))set(rollback,key,before[key])
+            };rollback.commit()
             error("Не удалось сохранить настройки. Проверьте свободное место. Прежние значения восстановлены в памяти.")
         }
         return "Восстановлено настроек: ${checked.values.size}. Глав скопировано: $copied, совпало по содержимому: $skipped. Конфликтов сохранено отдельно: $conflicts. При необходимости подключите папку через библиотеку."

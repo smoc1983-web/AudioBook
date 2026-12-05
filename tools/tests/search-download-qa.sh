@@ -26,4 +26,5 @@ run_suite ui CycleSubscriptionsNavigationTest,CollectionTransferTest,NovaListeni
 run_suite search SearchConcurrencyAndroidTest,SearchEditionsTest
 run_suite downloads DownloadRetryTest,DurableQueueTest,DownloadQueueStoreTest
 run_suite playback FayrollPlaybackRegressionTest
+run_suite library BookDeletionTest,CollectionDownloadTest,Stage8ProgressFolderTest
 exit "$failed"

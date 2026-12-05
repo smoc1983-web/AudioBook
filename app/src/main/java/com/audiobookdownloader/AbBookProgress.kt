@@ -61,11 +61,11 @@ internal object AbBookProgress {
     fun playback(p:SharedPreferences,state:ServicePlaybackState,cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result =
         calculate(p,state.bookTitle,state.tracks,state.trackIndex,state.positionMs,state.durationMs,state.speed,cache)
 
-    private data class LocalTracks(val files:List<java.io.File>,val titles:String?,val edition:String?,val tracks:List<ServiceTrack>)
+    private data class LocalTracks(val files:List<java.io.File>,val titles:List<String>,val edition:String,val tracks:List<ServiceTrack>)
     private val locals=linkedMapOf<String,LocalTracks>()
     @Synchronized private fun localTracks(p:SharedPreferences,book:LibraryBook):List<ServiceTrack> {
-        val titles=JSONArray(EditionMetadata.read(p,book.title,EditionMetadata.local(p,book)).titles).toString()
         val edition=EditionMetadata.local(p,book)
+        val titles=EditionMetadata.read(p,book.title,edition).titles
         locals[book.bookId]?.takeIf{it.files==book.files && it.titles==titles && it.edition==edition}?.let{return it.tracks}
         val tracks=StableProgress.localTracks(p,book.title,book.files,edition)
         locals.remove(book.bookId);locals[book.bookId]=LocalTracks(book.files.toList(),titles,edition,tracks)
@@ -73,7 +73,8 @@ internal object AbBookProgress {
         return tracks
     }
     fun library(p:SharedPreferences,book:LibraryBook,state:ServicePlaybackState,cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result {
-        if(state.bookTitle==book.title && state.hasSelection)return playback(p,state,cache)
+        if(state.bookTitle==book.title && state.hasSelection &&
+            edition(p,state.bookTitle,state.tracks)==EditionMetadata.local(p,book))return playback(p,state,cache)
         val local=localTracks(p,book)
         // A retained playlist supplies source durations, but must belong to the local edition.
         val retained=playlist(p,book.title)
@@ -95,6 +96,19 @@ internal object AbBookProgress {
         val duration=if(sameChapter)p.getInt("widget_duration",0)
             else if(!stable)p.getInt("book_duration_"+safeFileName(book.title),0) else 0
         return calculate(p,book.title,full,if(valid)index else -1,position,duration,1f,cache)
+    }
+    fun forRef(p:SharedPreferences,ref:BookRef,local:LibraryBook?,state:ServicePlaybackState,
+        cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result? {
+        if(local!=null)return library(p,local,state,cache)
+        val id=ref.editionId.takeIf{it.isNotBlank()} ?: return null
+        if(state.bookTitle==ref.title && state.hasSelection && edition(p,ref.title,state.tracks)==id)return playback(p,state,cache)
+        val record=EditionMetadata.read(p,ref.title,id)
+        if(!record.valid)return null
+        if(record.completed)return AbBookTimeRules.calculate(longArrayOf(),-1,0L,1f,true)
+        if(record.titles.isEmpty())return null
+        val tracks=record.titles.map{ServiceTrack(it,"",editionId=id)}
+        val resume=StableProgress.resume(p,ref.title,tracks)
+        return calculate(p,ref.title,tracks,resume.index,resume.position,cache=cache)
     }
     fun calculate(p:SharedPreferences,book:String,tracks:List<ServiceTrack>,index:Int,position:Int,
         currentDuration:Int=0,speed:Float=1f,cache:Map<String,Int> = AbAudioDurations.state.value):AbBookTimeRules.Result {

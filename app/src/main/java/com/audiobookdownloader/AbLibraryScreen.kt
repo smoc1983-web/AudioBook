@@ -120,6 +120,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 @Composable
 internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: LibrarySyncState,
     prefs: android.content.SharedPreferences,theme: AbTheme,onMenu:(BookRef)->Unit,onAccess:()->Unit) {
+    var statistics by remember {mutableStateOf(false)}
+    if(statistics)AbStatisticsDialog(prefs,theme){statistics=false}
     val durationCache by AbAudioDurations.state.collectAsState()
     var listening by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf(false)}
     var selectedShelf by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf<String?>(null)}
@@ -134,11 +136,13 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
     val collected=remember(shelves) {shelves.flatMap{it.books}.distinctBy{bookRefIdentity(it)}}
     val showFilters=prefs.getBoolean(AbListeningFeatures.LIBRARY_FILTERS,true)
     val visibleFilter=filter.takeIf{showFilters}.orEmpty()
+    var status by androidx.compose.runtime.saveable.rememberSaveable {mutableIntStateOf(0)}
+    val activeStatus=if(showFilters)status else 0
     val visibleSort=if(showFilters)sort else 0
     val localRefs=remember(books,prefs,data.version) {books.map{bookRefFor(prefs,it.title,it.editionId)}}
     val all=remember(localRefs,collected) {(localRefs+collected).distinctBy{bookRefIdentity(it)}}
     val selectedTab=tab.coerceIn(0,2)
-    val refs=remember(listening,selectedTab,activeShelf,visibleFilter,visibleSort,all,localRefs,collected,books,data.version,
+    val refs=remember(listening,selectedTab,activeShelf,visibleFilter,visibleSort,activeStatus,all,localRefs,collected,books,data.version,
         data.playback.bookTitle,data.playback.trackIndex,data.playback.tracks) {
         val entries=when {
             listening -> all.filter { ref ->
@@ -149,18 +153,22 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
             else -> all
         }
         val selected=entries.distinctBy{bookRefIdentity(it)}.filter {ref->
-            val display=BookMetadata.ref(prefs,ref,abFindLocal(books,ref.title,ref.editionId))
+            val local=abFindLocal(books,ref.title,ref.editionId)
+            if(!libraryStatusMatches(activeStatus,prefs,ref,local,data.playback))return@filter false
+            val display=BookMetadata.ref(prefs,ref,local)
             listOf(ref.title,display.title,display.author,display.narrator,display.series).any{it.contains(visibleFilter,true)}
         }
         when(visibleSort) {
             1 -> selected.sortedBy{BookMetadata.ref(prefs,it,abFindLocal(books,it.title,it.editionId)).title.lowercase()}
             2 -> selected.sortedByDescending{ref->
-                findDownloadedBook(books,ref.title,ref.editionId)?.let {AbBookProgress.library(prefs,it,data.playback,durationCache).progress} ?: 0f
+                AbBookProgress.forRef(prefs,ref,abFindLocal(books,ref.title,ref.editionId),data.playback,durationCache)?.progress ?: 0f
             }
+            3 -> confirmedVolumeOrder(prefs,selected)
             else -> selected
         }
     }
     val gridRows=remember(refs) {refs.chunked(2)}
+    androidx.compose.runtime.CompositionLocalProvider(LocalAbDeviceStatus provides true) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -172,6 +180,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
                 AbIconButton(AbIcon.SYNC,"Синхронизация библиотеки",theme,onClick=onAccess)
             }
             Spacer(Modifier.height(12.dp))
+            AbButton("Статистика прослушивания",theme){statistics=true}
             AbChips(listOf("В работе","Мои книги"),if(listening)0 else 1,theme){listening=it==0}
             if(!listening) {
                 Spacer(Modifier.height(8.dp))
@@ -193,7 +202,9 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
         if(showFilters) item {
             AbTextField(filter,"Найти в библиотеке",theme,{filter=it})
             Spacer(Modifier.height(12.dp))
-            AbChips(listOf("По умолчанию","А–Я","Прогресс"),sort,theme){sort=it}
+            AbChips(listOf("Любой статус","Скачанные главы","Без загрузок","Начатые","Прослушанные"),status,theme){status=it}
+            Spacer(Modifier.height(8.dp))
+            AbChips(listOf("По умолчанию","А–Я","Прогресс","Порядок томов"),sort,theme){sort=it}
         }
         item {
             Row(Modifier.fillMaxWidth().abGlass(theme,17).clickable{actions.navigate(AppPage.SEARCH)}
@@ -209,6 +220,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
             AbButton("Импортировать файлы",theme){context.startActivity(Intent(context,SharedAudioImportActivity::class.java))}
             if(sync.isSyncing) Text("Синхронизация библиотеки…",color=theme.muted,fontSize=12.sp,modifier=Modifier.padding(top=10.dp))
         }
+        if(refs.isNotEmpty()) item { AbLibraryBatch(refs,books,data,actions,theme) }
         if(refs.isEmpty()) item {
             Text(if(sync.isSyncing) "Ищем сохранённые главы…" else if(visibleFilter.isNotBlank()) "Книги не найдены"
                 else if(listening) "Здесь будут начатые книги из вашей библиотеки и коллекций."
@@ -222,10 +234,10 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
                 row.forEach {ref ->
                     val local=abFindLocal(books,ref.title,ref.editionId)
                     Column(Modifier.weight(1f)) {
-                        AbPoster(ref,local,theme,local?.let{AbBookProgress.library(prefs,it,data.playback,durationCache)},
+                        AbPoster(ref,local,theme,AbBookProgress.forRef(prefs,ref,local,data.playback,durationCache),
                             Modifier.fillMaxWidth()){actions.openRef(ref)}
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            Text(if(local!=null) "${local.files.size} глав" else "Онлайн",color=theme.muted,
+                            Text(if(local!=null) "${local.files.size} глав" else "",color=theme.muted,
                                 fontSize=11.sp,modifier=Modifier.weight(1f))
                             AbIconButton(AbIcon.MORE,"Действия: ${ref.title}",theme,onClick={onMenu(ref)})
                         }
@@ -237,8 +249,9 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
         else itemsIndexed(refs,key={_,ref->bookRefIdentity(ref)}) {_,ref ->
             val local=abFindLocal(books,ref.title,ref.editionId)
             val author=BookMetadata.ref(prefs,ref,local).author
-            AbBookRow(ref,local,if(author.isNotBlank()) author else if(local!=null) "${local.files.size} глав · На устройстве" else "Онлайн",
-                theme,local?.let{AbBookProgress.library(prefs,it,data.playback,durationCache)},onClick={actions.openRef(ref)},onMenu={onMenu(ref)})
+            AbBookRow(ref,local,author,
+                theme,AbBookProgress.forRef(prefs,ref,local,data.playback,durationCache),onClick={actions.openRef(ref)},onMenu={onMenu(ref)})
         }
+    }
     }
 }

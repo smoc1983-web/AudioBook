@@ -202,4 +202,227 @@ class LibraryExperienceTest {
         compose.onNodeWithText("Книга").assertIsDisplayed()
         prefs.edit().clear().commit()
     }
+
+    @Test fun preUpdateCopySurvivesCorruptCollectionAndRestoresWithoutScheduledBackups(){
+        val title="Проверка обновления"
+        val dir=temp("-snapshots").apply{mkdirs()}
+        val fixture=object:android.content.ContextWrapper(context){
+            override fun getFilesDir()=dir
+            override fun getSharedPreferences(name:String,mode:Int)=context.getSharedPreferences(dir.name+name,mode)
+        }
+        val p=fixture.getSharedPreferences("audiobook_downloader",0)
+        val shelves=listOf(Shelf("Полка",listOf(BookRef(title,"",""))))
+        try {
+            assertFalse(AutomaticProgressBackups.enabled(fixture))
+            assertTrue(LibraryCollections.saveShelves(p,shelves))
+            p.edit().putInt(bookProgressPositionKey(title),54321).putBoolean(AbListeningFeatures.LIBRARY_FILTERS,false)
+                .putStringSet("search_enabled_sources",setOf("А","Б")).putInt("download_parallel_chapters",2).commit()
+            AutomaticProgressBackups.beforeInstall(fixture)
+            val snapshot=AutomaticProgressBackups.snapshots(fixture).single()
+            assertTrue(snapshot.valid && snapshot.beforeUpdate)
+            p.edit().putString(SHELVES_KEY,"[broken").putInt(bookProgressPositionKey(title),1).commit()
+            assertEquals(shelves,loadShelves(p))
+            assertFalse(createShelf(p,"Другая"))
+            assertEquals("[broken",p.getString(SHELVES_KEY,null))
+            try {AutomaticProgressBackups.beforeInstall(fixture);fail("Corrupt collection replaced a good snapshot")}
+            catch(expected:AutomaticProgressBackups.UpdateBackupFailure){}
+            assertEquals(snapshot.file,AutomaticProgressBackups.snapshots(fixture).single().file)
+            val uri=Uri.fromFile(snapshot.file)
+            val preview=LibraryBackup.inspect(fixture,uri)
+            p.edit().remove("search_enabled_sources").remove("download_parallel_chapters").commit()
+            LibraryBackup.restore(fixture,uri,null,preview){}
+            assertEquals(shelves,loadShelves(p))
+            assertEquals(54321,p.getInt(bookProgressPositionKey(title),0))
+            assertEquals(setOf("А","Б"),p.getStringSet("search_enabled_sources",null))
+            assertEquals(2,p.getInt("download_parallel_chapters",0))
+            assertFalse(p.contains(LibraryCollections.SHELF_WARNING))
+        } finally {p.edit().clear().commit();AutomaticProgressBackups.preferences(fixture).edit().clear().commit();dir.deleteRecursively()}
+    }
+
+    @Test fun statisticsIgnoreSeeksStallsAndTruncatedStreams(){
+        val meter=ListeningMeter()
+        assertEquals(0L,meter.sample(1000,0,2f))
+        assertEquals(500L,meter.sample(1500,1000,2f))
+        assertEquals(0L,meter.sample(2000,1000,2f))
+        assertEquals(0L,meter.sample(2500,9500,2f))
+        assertFalse(meter.reachedEnd(2500,10000))
+        meter.reset()
+        assertEquals(0L,meter.sample(9000,9500,1f))
+        assertEquals(500L,meter.sample(9500,10000,1f))
+        assertTrue(meter.reachedEnd(9500,10000))
+        assertFalse(meter.reachedEnd(12500,10000))
+        meter.reset()
+        assertFalse(meter.reachedEnd(9501,10000))
+    }
+
+    @Test fun statisticsSplitAcrossNewYearAndRankOnlyHeardBooks(){
+        val p=context.getSharedPreferences("statistics-fixture",0)
+        val c=java.util.Calendar.getInstance().apply{clear();set(2026,0,1,0,0,1)}
+        val url="https://example.invalid/test-edition"
+        try {
+            val title="Проверка статистики"
+            abRememberCatalog(p,BookLink(title,url,author="Автор",genres=listOf("Роман")))
+            val stats=ListeningStatistics(p)
+            stats.add(title,ChapterIdentity.edition(title,url),3000,c.timeInMillis)
+            stats.flush(finished=true)
+            stats.flush(finished=true)
+            val s=listeningSummary(p,c)
+            assertEquals(1000L,s.today);assertEquals(1000L,s.month);assertEquals(1000L,s.year)
+            assertEquals(1,s.finished);assertEquals(listOf("Автор" to 3000L),s.authors)
+            assertEquals(listOf("Роман" to 3000L),s.genres)
+            c.add(java.util.Calendar.DATE,-1)
+            assertEquals(2000L,listeningSummary(p,c).year)
+        } finally {p.edit().clear().commit()}
+    }
+
+    @Test(timeout=30000) fun batchDeletionWaitsForConfirmationAndRetriesOnlyRemainingBooks(){
+        val refs=listOf("Первая","Вторая","Третья").map{BookRef(it,"","")}
+        val books=refs.map{ref->val folder=File(context.cacheDir,ref.title);LibraryBook(ref.title,folder,listOf(File(folder,"01.mp3")))}
+        val calls=mutableListOf<String>()
+        var failOnce=true
+        compose.setContent {
+            AbLibraryBatchSelection(refs,books,abTheme(2),{fail("Unexpected download")}){book,done->
+                calls.add(book.title)
+                val success=book.title!="Вторая" || !failOnce
+                if(!success)failOnce=false
+                done(success,if(success)"" else "Повторите")
+            }
+        }
+        compose.onNodeWithText("Выбрать книги").performClick()
+        compose.onNodeWithText("Первая").performClick()
+        compose.onNodeWithText("Вторая").performClick()
+        compose.onNodeWithText("Удалить файлы · 2").performClick()
+        compose.runOnIdle{assertTrue(calls.isEmpty())}
+        compose.onNodeWithText("Подтвердить удаление").performClick()
+        compose.onNodeWithText("Повторите").assertExists()
+        compose.onNodeWithText("Подтвердить удаление").performClick()
+        compose.runOnIdle{assertEquals(listOf("Первая","Вторая","Вторая"),calls)}
+    }
+
+    @Test fun coverQuotaEvictsOldestAndKeepsActiveDownloads(){
+        val folder=File(context.cacheDir,"cover-quota-"+UUID.randomUUID()).apply{mkdirs()}
+        try {
+            val old=File(folder,"old")
+            java.io.RandomAccessFile(old,"rw").use{it.setLength(CoverDiskQuota.LIMIT)}
+            old.setLastModified(1L)
+            val active=File(folder,"active.tmp").apply{writeText("in progress")}
+            val stale=File(folder,"stale.tmp").apply{writeText("abandoned");setLastModified(1L)}
+            val latest=File(folder,"new")
+            CoverDiskQuota.publish(File(folder,"new.tmp").apply{writeText("original bytes")},latest)
+            assertFalse(old.exists())
+            assertFalse(stale.exists())
+            assertTrue(active.exists())
+            assertEquals("original bytes",latest.readText())
+        } finally {folder.deleteRecursively()}
+    }
+
+    @Test fun libraryFiltersKeepTwoLocalEditionsAndTheirListeningStateSeparate(){
+        val p=context.getSharedPreferences("library-filter-test",0)
+        val title="Две озвучки"
+        val first=bookRefFor(p,title,ChapterIdentity.edition(title,"urn:first"))
+        val second=bookRefFor(p,title,ChapterIdentity.edition(title,"urn:second"))
+        try {
+            assertNotEquals(bookRefIdentity(first),bookRefIdentity(second))
+            saveShelves(p,listOf(Shelf("Полка",listOf(first,second))))
+            assertEquals(listOf(first,second),loadShelves(p).single().books)
+            EditionMetadata.change(p,title,first.editionId){it.copy(completed=true)}
+            assertTrue(libraryStatusMatches(4,p,first,null,ServicePlaybackState()))
+            assertFalse(libraryStatusMatches(4,p,second,null,ServicePlaybackState()))
+            assertTrue(libraryStatusMatches(2,p,first,null,ServicePlaybackState()))
+            assertEquals(1f,AbBookProgress.forRef(p,first,null,ServicePlaybackState())!!.progress,0f)
+        } finally { p.edit().clear().commit() }
+    }
+
+    @Test fun deviceStatusFollowsScannedChaptersAndDoesNotTreatListeningAsDownload(){
+        val p=context.getSharedPreferences("device-status-fixture",0)
+        val title="Device status "+UUID.randomUUID()
+        val source="https://example.invalid/"+UUID.randomUUID()
+        val edition=ChapterIdentity.edition(title,source)
+        val folder=File(context.cacheDir,title)
+        val chapters=listOf("Глава 1","Глава 2","Глава 3")
+        val files=chapters.map{File(folder,"$it.mp3")}
+        val local=LibraryBook(title,folder,files,editionId=edition)
+        try{
+            assertEquals(AbDeviceState.NONE,abDeviceStatus(p,null).state)
+            assertEquals(AbDeviceState.NONE,abDeviceStatus(p,local.copy(files=emptyList())).state)
+            assertEquals(AbDeviceState.LOCAL,abDeviceStatus(p,local).state)
+            StableProgress.observe(p,title,chapters.mapIndexed{i,n->AudioTrack(n,60,"$source/$i.mp3")},true,edition,source)
+            assertEquals(AbDeviceStatus(AbDeviceState.PARTIAL,1,3),abDeviceStatus(p,local.copy(files=files.take(1))))
+            assertEquals(AbDeviceStatus(AbDeviceState.COMPLETE,3,3),abDeviceStatus(p,local))
+            assertEquals(AbDeviceState.LOCAL,abDeviceStatus(p,local.copy(files=listOf(File(folder,"other.mp3")))).state)
+            assertEquals(AbDeviceState.LOCAL,abDeviceStatus(p,local.copy(identityAmbiguous=true)).state)
+            assertEquals(AbDeviceState.PARTIAL,abDeviceStatus(p,local.copy(files=files.dropLast(1))).state)
+        }finally{p.edit().clear().commit()}
+    }
+
+    @Test(timeout=30000) fun bookRowAndPosterDisplayDeviceStatusAndUpdateAfterFileRemoval(){
+        val title="Device badge "+UUID.randomUUID()
+        val source="https://example.invalid/"+UUID.randomUUID()
+        val edition=ChapterIdentity.edition(title,source)
+        val folder=File(context.cacheDir,title)
+        val chapters=listOf("01","02")
+        val files=chapters.map{File(folder,"$it.mp3")}
+        val book=LibraryBook(title,folder,files,editionId=edition)
+        val ref=BookRef(title,source,"")
+        var local by mutableStateOf<LibraryBook?>(book)
+        try {
+            StableProgress.observe(prefs,title,chapters.map{AudioTrack(it,60,"$source/$it.mp3")},true,edition,source)
+            compose.setContent{
+                CompositionLocalProvider(LocalAbDeviceStatus provides true){
+                    androidx.compose.foundation.layout.Column(
+                        androidx.compose.ui.Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())){
+                        AbBookRow(ref,local,"",abTheme(2),onClick={},onMenu={})
+                        AbPoster(ref,local,abTheme(2),null,androidx.compose.ui.Modifier.fillMaxSize()){}
+                    }
+                }
+            }
+            compose.onAllNodesWithText("✓ Скачано · 2/2",useUnmergedTree=true).assertCountEquals(2)
+            compose.runOnIdle{local=book.copy(files=files.take(1))}
+            compose.onAllNodesWithText("◐ Частично · 1/2",useUnmergedTree=true).assertCountEquals(2)
+            compose.runOnIdle{local=null}
+            compose.onAllNodesWithText("○ Не скачано",useUnmergedTree=true).assertCountEquals(2)
+        }finally{prefs.edit().remove(EditionMetadata.PREFIX+edition).commit()}
+    }
+
+    @Test fun bookActionsFollowCollectionMembershipAndLocalFiles(){
+        val p=context.getSharedPreferences("contextual-book-menu-test",0)
+        val ref=BookRef("Книга","https://example.invalid/one","")
+        val other=BookRef("Книга","https://example.invalid/two","")
+        val folder=File(context.cacheDir,"contextual-menu-fixture")
+        val book=LibraryBook(ref.title,folder,listOf(File(folder,"01.mp3")),editionId=ref.editionId)
+        var selected by mutableStateOf(ref)
+        var local by mutableStateOf<LibraryBook?>(null)
+        var added=0
+        var deleted=0
+        try{
+            saveShelves(p,listOf(Shelf("А",listOf(ref)),Shelf("Б",listOf(ref))))
+            compose.setContent {
+                androidx.compose.foundation.layout.Column{
+                    AbBookCollectionActions(selected,p,abTheme(2),0){added++}
+                    AbDeleteBookFilesAction(local,abTheme(2)){deleted++}
+                }
+            }
+            compose.onNodeWithText("Добавить в коллекцию").assertDoesNotExist()
+            compose.onNodeWithText("Удалить скачанные файлы").assertDoesNotExist()
+            compose.onNodeWithText("Убрать из коллекции «А»").performClick()
+            compose.onNodeWithText("Добавить в коллекцию").assertDoesNotExist()
+            compose.onNodeWithText("Убрать из коллекции «Б»").performClick()
+            compose.onNodeWithText("Добавить в коллекцию").performClick()
+            assertEquals(1,added)
+            assertTrue(loadShelves(p).all{it.books.isEmpty()})
+            compose.runOnIdle{local=book}
+            compose.onNodeWithText("Удалить скачанные файлы").performClick()
+            assertEquals(1,deleted)
+            compose.runOnIdle{local=book.copy(files=emptyList())}
+            compose.onNodeWithText("Удалить скачанные файлы").assertDoesNotExist()
+            compose.runOnIdle{
+                saveShelves(p,listOf(Shelf("А",listOf(ref))))
+                selected=other
+                local=findDownloadedBook(listOf(book),other.title,other.editionId)
+            }
+            compose.onNodeWithText("Добавить в коллекцию").assertExists()
+            compose.onNodeWithText("Убрать из коллекции «А»").assertDoesNotExist()
+            compose.onNodeWithText("Удалить скачанные файлы").assertDoesNotExist()
+        }finally{p.edit().clear().commit()}
+    }
 }
