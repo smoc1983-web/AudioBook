@@ -10,7 +10,7 @@ internal fun abHasDownloadedChapter(index: DownloadedChapterIndex, title: String
     isTrackDownloaded(track,title,index)
 
 internal data class AbDownloadItem(val track: AudioTrack,val book:String,val state:TrackState,val error:String,
-    val phase:String="",val downloadedBytes:Long=0L,val totalBytes:Long=-1L)
+    val phase:String="",val downloadedBytes:Long=0L,val totalBytes:Long=-1L,val rate:AbTransferSample?=null)
 internal data class AbScreenData(
     val page: AppPage, val query: String, val searchSource:String,val results: List<BookLink>,
     val onlineBook: PlayerData?, val pageTitle: String, val pageUrl: String, val pageCover: String,
