@@ -269,7 +269,7 @@ class PlaybackService : Service() {
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     private val audioFx = AudioFx()
-    private var mediaPlayer: MediaPlayer? = null
+    private var mediaPlayer: ServicePlaybackEngine? = null
     private var playlist: List<ServiceTrack> = emptyList()
     private var sourceType = "local"
     private var trackIndex = -1
@@ -677,7 +677,7 @@ class PlaybackService : Service() {
     private fun prepareTrack(item:ServiceTrack,token:Long) {
         trace("Подготовка аудио")
         try {
-            val player = MediaPlayer()
+            val player = newPlaybackEngine(this)
             mediaPlayer = player
             try { player.setWakeMode(this, android.os.PowerManager.PARTIAL_WAKE_LOCK) }
             catch(error:Exception) {trace("Не удалось включить wake mode MediaPlayer: "+error.javaClass.simpleName)}
@@ -880,7 +880,7 @@ class PlaybackService : Service() {
     }
 
     /** EOF alone is not proof of completion. A decoder can report EOF after a truncated stream. */
-    private fun onNativeCompletion(player:MediaPlayer) {
+    private fun onNativeCompletion(player:ServicePlaybackEngine) {
         if(player!==mediaPlayer||stopped)return
         val now=SystemClock.elapsedRealtime()
         val nativePosition=runCatching{player.currentPosition}.getOrDefault(-1)

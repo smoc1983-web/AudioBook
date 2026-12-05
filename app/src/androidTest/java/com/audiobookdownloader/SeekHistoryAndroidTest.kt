@@ -119,7 +119,7 @@ class SeekHistoryAndroidTest {
         SeekHistory.clearEdition(c,edition)
         instrumentation.runOnMainSync {
             val service=PlaybackService::class.java.getDeclaredField("instance").apply{isAccessible=true}.get(null)
-            val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as android.media.MediaPlayer
+            val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as ServicePlaybackEngine
             player.release()
         }
         PlaybackService.seek(c,20000)
@@ -191,10 +191,10 @@ class SeekHistoryAndroidTest {
         waitState{it.bookTitle==title&&it.isPlaying&&it.positionMs>500}
         instrumentation.runOnMainSync {
             val service=PlaybackService::class.java.getDeclaredField("instance").apply{isAccessible=true}.get(null)
-            val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as android.media.MediaPlayer
+            val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as ServicePlaybackEngine
             // Inject an early completion notification while the actual decoder is mid-chapter.
             // Use the exact service callback boundary, not a fake replacement player.
-            PlaybackService::class.java.getDeclaredMethod("onNativeCompletion",android.media.MediaPlayer::class.java)
+            PlaybackService::class.java.getDeclaredMethod("onNativeCompletion",ServicePlaybackEngine::class.java)
                 .apply{isAccessible=true}.invoke(service,player)
         }
         val state=waitState{it.bookTitle==title&&!it.isPlaying&&!it.isLoading&&it.error.contains("преждевременно")}
@@ -254,8 +254,8 @@ class SeekHistoryAndroidTest {
         fun injectEarlyEnd(){
             instrumentation.runOnMainSync{
                 val service=PlaybackService::class.java.getDeclaredField("instance").apply{isAccessible=true}.get(null)
-                val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as android.media.MediaPlayer
-                PlaybackService::class.java.getDeclaredMethod("onNativeCompletion",android.media.MediaPlayer::class.java)
+                val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as ServicePlaybackEngine
+                PlaybackService::class.java.getDeclaredMethod("onNativeCompletion",ServicePlaybackEngine::class.java)
                     .apply{isAccessible=true}.invoke(service,player)
             }
         }

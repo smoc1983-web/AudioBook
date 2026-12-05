@@ -2,6 +2,9 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 val audiobookChannel=providers.gradleProperty("audiobookChannel").orElse("main").get()
 require(audiobookChannel in listOf("main","preview","test")) { "Unknown Audiobook channel" }
 val testChannel=audiobookChannel=="test"
+val qaPlaybackEngine=providers.gradleProperty("qaPlaybackEngine").orElse("platform").get()
+require(qaPlaybackEngine in setOf("platform","media3"))
+require(testChannel || qaPlaybackEngine == "platform") { "Media3 prototype is restricted to QA Test builds" }
 android {
     namespace="com.audiobookdownloader"
     compileSdk=36
@@ -39,7 +42,7 @@ android {
         isCoreLibraryDesugaringEnabled=true
     }
     sourceSets {
-        getByName("main") { java.srcDirs("../current/app/src/main/java",layout.buildDirectory.dir("generated/currentSources"));res.srcDirs("../current/app/src/main/res") }
+        getByName("main") { java.srcDirs("qa-engine/$qaPlaybackEngine","../current/app/src/main/java",layout.buildDirectory.dir("generated/currentSources"));res.srcDirs("../current/app/src/main/res") }
     }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -50,6 +53,7 @@ val syncCurrentSources by tasks.registering(Copy::class) {
 }
 tasks.named("preBuild").configure { dependsOn(syncCurrentSources) }
 dependencies {
+    if (qaPlaybackEngine == "media3") implementation("androidx.media3:media3-exoplayer:1.8.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.activity:activity-compose:1.9.3")
