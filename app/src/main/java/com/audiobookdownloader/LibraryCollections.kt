@@ -143,8 +143,20 @@ internal object LibraryCollections {
     private fun readShelves(prefs:android.content.SharedPreferences,key:String,default:String?):List<Shelf>? =
         runCatching {prefs.getString(key,default)?.let(::decodeShelves)}.getOrNull()
 
-    fun loadShelves(prefs:android.content.SharedPreferences):List<Shelf> =
-        readShelves(prefs,SHELVES_KEY,"[]") ?: readShelves(prefs,VERIFIED_SHELVES,null).orEmpty()
+    fun loadShelves(prefs:android.content.SharedPreferences):List<Shelf> {
+        readShelves(prefs,SHELVES_KEY,"[]")?.let{return it}
+        readShelves(prefs,VERIFIED_SHELVES,null)?.let{return it}
+        // Older versions showed readable rows in partially damaged collections without rewriting them.
+        return runCatching {
+            val rows=JSONArray(prefs.getString(SHELVES_KEY,"[]"))
+            (0 until rows.length()).mapNotNull {i->
+                val row=rows.optJSONObject(i) ?: return@mapNotNull null
+                val name=row.optString("n").takeIf{it.isNotBlank()} ?: return@mapNotNull null
+                val books=row.optJSONArray("b") ?: JSONArray()
+                Shelf(name,(0 until books.length()).mapNotNull{j->books.optJSONObject(j)?.let(::bookRefFromJson)})
+            }
+        }.getOrDefault(emptyList())
+    }
 
     @Synchronized fun saveShelves(prefs:android.content.SharedPreferences,shelves:List<Shelf>):Boolean {
         if(readShelves(prefs,SHELVES_KEY,"[]")==null) {
