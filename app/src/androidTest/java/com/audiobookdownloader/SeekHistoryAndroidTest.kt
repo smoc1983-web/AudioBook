@@ -213,4 +213,70 @@ class SeekHistoryAndroidTest {
         waitState{it.trackIndex==1&&it.isPlaying&&!it.isLoading}
         assertTrue(PlaybackService.state.value.error.isBlank())
     }
+
+    @Test(timeout=90000) fun onlineChapterReconnectsOnceAtSavedPositionAndNeverSkipsOnRepeatedFailure()=fixture{title,file,edition->
+        val audio=file.readBytes()
+        val requests=java.util.concurrent.atomic.AtomicInteger()
+        val server=java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
+        val workers=java.util.concurrent.Executors.newCachedThreadPool()
+        val accept=Thread{
+            while(!server.isClosed)try{
+                val client=server.accept()
+                workers.execute{
+                    try{client.use{socket->
+                        socket.soTimeout=5000
+                        val input=socket.getInputStream().bufferedReader()
+                        val method=input.readLine().orEmpty()
+                        var offset=0
+                        while(true){
+                            val line=input.readLine()?:break
+                            if(line.isEmpty())break
+                            if(line.startsWith("Range:",true))
+                                offset=line.substringAfter("bytes=").substringBefore("-").trim().toIntOrNull()?:0
+                        }
+                        requests.incrementAndGet()
+                        val start=offset.coerceIn(0,audio.lastIndex)
+                        val length=audio.size-start
+                        val partial=offset>0
+                        val head=if(partial)"HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n"
+                        val range=if(partial)"Content-Range: bytes $start-${audio.lastIndex}/${audio.size}\r\n" else ""
+                        val out=socket.getOutputStream()
+                        out.write((head+"Content-Type: audio/wav\r\nAccept-Ranges: bytes\r\n"+range+
+                            "Content-Length: $length\r\nConnection: close\r\n\r\n").toByteArray())
+                        if(!method.startsWith("HEAD "))out.write(audio,start,length)
+                        out.flush()
+                    }}catch(_:java.io.IOException){}
+                }
+            }catch(_:java.io.IOException){break}
+        }.apply{isDaemon=true;start()}
+        val url="http://127.0.0.1:${server.localPort}/chapter.wav"
+        val tracks=listOf(ServiceTrack("01",url,60000,edition),ServiceTrack("02",url+"?next=1",60000,edition))
+        fun injectEarlyEnd(){
+            instrumentation.runOnMainSync{
+                val service=PlaybackService::class.java.getDeclaredField("instance").apply{isAccessible=true}.get(null)
+                val player=PlaybackService::class.java.getDeclaredField("mediaPlayer").apply{isAccessible=true}.get(service) as android.media.MediaPlayer
+                PlaybackService::class.java.getDeclaredMethod("onNativeCompletion",android.media.MediaPlayer::class.java)
+                    .apply{isAccessible=true}.invoke(service,player)
+            }
+        }
+        try{
+            PlaybackService.play(c,title,"online",tracks,0)
+            val before=waitState{it.bookTitle==title&&it.isPlaying&&!it.isLoading&&it.positionMs>=1500}
+            val firstRequests=requests.get()
+            injectEarlyEnd()
+            val recovered=waitState{it.bookTitle==title&&it.trackIndex==0&&it.isPlaying&&!it.isLoading&&
+                it.positionMs>before.positionMs+500&&requests.get()>firstRequests}
+            assertEquals("online",recovered.sourceType)
+            assertTrue(recovered.error.isBlank())
+            assertEquals(tracks,recovered.tracks)
+            injectEarlyEnd()
+            val stopped=waitState{it.bookTitle==title&&!it.isPlaying&&!it.isLoading&&it.error.contains("преждевременно")}
+            assertEquals(0,stopped.trackIndex)
+            assertTrue(stopped.positionMs>=before.positionMs-1000)
+            assertEquals(0,StableProgress.resume(p,title,tracks).index)
+            assertEquals(stopped.positionMs,StableProgress.resume(p,title,tracks).position)
+        }finally{
+            server.close();workers.shutdownNow();accept.join(2000)
+        }
+    }
 }
