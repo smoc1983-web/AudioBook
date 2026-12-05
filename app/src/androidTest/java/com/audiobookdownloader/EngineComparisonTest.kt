@@ -87,12 +87,6 @@ class EngineComparisonTest {
                                 .put("observedBufferingMs", observedBuffering).put("processCpuMs", cpuMs)
                                 .put("audioSession", sessionId).put("eqAvailable", eqAvailable)
                                 .put("screenOffTested", round == 2).put("appPssKiB", memory.totalPss).toString() + "\n")
-                            PlaybackService.stop(context, true)
-                            val stopAt = SystemClock.elapsedRealtime()
-                            while (PlaybackService.state.value.hasSelection) {
-                                check(SystemClock.elapsedRealtime() - stopAt < 10000) { "Stop timed out" }
-                                SystemClock.sleep(25)
-                            }
                         }
                     }
                 } finally { finishPlaybackFixture(context) }

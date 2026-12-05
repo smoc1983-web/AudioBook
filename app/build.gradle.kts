@@ -31,7 +31,14 @@ android {
         }
     }
     buildTypes {
-        getByName("debug") { if(System.getenv("PREVIEW_KEYSTORE")!=null) signingConfig=signingConfigs.getByName("preview") }
+        getByName("debug") {
+            if (testChannel && providers.gradleProperty("qaPlaybackEngine").isPresent) {
+                applicationIdSuffix = ".qa01.$qaPlaybackEngine"
+                resValue("string", "app_name", "AudioBook QA $qaPlaybackEngine")
+                buildConfigField("String", "LIBRARY_DIRECTORY", "\"AudioBooks-QA01-$qaPlaybackEngine\"")
+            }
+            if(System.getenv("PREVIEW_KEYSTORE")!=null) signingConfig=signingConfigs.getByName("preview")
+        }
         getByName("release") {
             isDebuggable=false
             if(System.getenv("PREVIEW_KEYSTORE")!=null) signingConfig=signingConfigs.getByName("preview")
