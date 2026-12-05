@@ -260,6 +260,9 @@ class PlaybackService : Service() {
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var refreshJob: Job? = null
     private var refreshAttempted = false
+    private var networkRetryAttempted = false
+    private var lastNetworkProgressAt = 0L
+    private var lastNetworkPosition = 0
     private val playbackPrefs by lazy {
         getSharedPreferences("audiobook_downloader", Context.MODE_PRIVATE)
     }
@@ -412,6 +415,15 @@ class PlaybackService : Service() {
             if(isPlaying)readPosition()
             val now=SystemClock.elapsedRealtime()
             if(stopForExpiredTimer(now))return
+            if(isPlaying && playWhenReady && isNetworkAudio(playlist.getOrNull(trackIndex)?.src.orEmpty())) {
+                if(positionMs!=lastNetworkPosition && pendingSeek==null) {
+                    lastNetworkPosition=positionMs
+                    lastNetworkProgressAt=now
+                } else if(lastNetworkProgressAt>0L && now-lastNetworkProgressAt>=30_000L) {
+                    recoverOrFail("Онлайн-глава не продвигается 30 секунд.")
+                    return
+                }
+            }
             if(isPlaying)updateVolume()
             if(isPlaying && now-lastPersistAt>=5000L)persistState()
             publish(refreshNotification=now-lastNotificationAt>=1000L,periodic=true)
@@ -608,7 +620,7 @@ class PlaybackService : Service() {
         coverBitmap = null
     }
 
-    private fun startTrack(index: Int, startPosition: Int, autoPlay: Boolean = true, refreshed: Boolean = false) {
+    private fun startTrack(index: Int, startPosition: Int, autoPlay: Boolean = true, refreshed: Boolean = false, retried: Boolean = false) {
         val item = playlist.getOrNull(index) ?: return
         nextBookTitle = ""
         if (sleepChapterTarget.isNotEmpty() && sleepChapterTarget != "$sourceType|$bookTitle|$index") {
@@ -616,6 +628,8 @@ class PlaybackService : Service() {
         }
         releasePlayer()
         refreshAttempted = refreshed
+        networkRetryAttempted = retried || refreshed
+        lastNetworkProgressAt=0L
         val token = ++generation
         handler.postDelayed({
             if (!stopped && token == generation && isLoading)
@@ -810,6 +824,7 @@ class PlaybackService : Service() {
         try {
             if (!isLoading && mediaPlayer != null) {
                 pendingSeek = positionMs
+                lastNetworkProgressAt=SystemClock.elapsedRealtime()
                 mediaPlayer?.seekTo(positionMs)
             }
         } catch (error: Exception) {
@@ -860,6 +875,8 @@ class PlaybackService : Service() {
     private fun resetCompletionAnchor() {
         completionAnchorMs=positionMs
         completionAnchorAt=SystemClock.elapsedRealtime()
+        lastNetworkPosition=positionMs
+        lastNetworkProgressAt=completionAnchorAt
     }
 
     /** EOF alone is not proof of completion. A decoder can report EOF after a truncated stream. */
@@ -883,7 +900,7 @@ class PlaybackService : Service() {
             if(nativePosition in positionMs..(expected-tolerance) && nativePosition<=reachable)
                 positionMs=nativePosition
             releasePlayer()
-            failPlayback("Воспроизведение главы завершилось преждевременно. Позиция сохранена. Нажмите Play для повтора.")
+            recoverOrFail("Воспроизведение главы завершилось преждевременно. Позиция сохранена. Нажмите Play для повтора.")
             return
         }
         completeTrack()
@@ -1128,9 +1145,21 @@ class PlaybackService : Service() {
     /** Refresh only an existing edition and the same CDN file; never substitute another book. */
     private fun recoverOrFail(message: String) {
         val item = playlist.getOrNull(trackIndex)
+        // A temporary connection failure does not imply an expired URL. Retry
+        // the same selected chapter once before the existing edition-specific refresh.
+        if(item!=null && isNetworkAudio(item.src) && playWhenReady && !networkRetryAttempted) {
+            if(mediaPlayer!=null && !isLoading) {
+                val wanted=pendingSeek ?: completionAnchorMs
+                positionMs=wanted.coerceAtLeast(0)
+            }
+            val saved=positionMs
+            trace("Повтор онлайн-главы с сохранённой позиции: "+saved+" мс")
+            startTrack(trackIndex,saved,autoPlay=true,retried=true)
+            return
+        }
         val page = playbackPrefs.getString(bookUrlKey(bookTitle), "").orEmpty()
         val policy = ContinuationPolicy(AB_EXTRA_SOURCE_JSON)
-        if (refreshAttempted || item == null || !isNetworkAudio(item.src) ||
+        if (!playWhenReady || refreshAttempted || item == null || !isNetworkAudio(item.src) ||
             item.editionId.isBlank() || item.editionId != ChapterIdentity.edition(bookTitle,page) ||
             !policy.book(page)) {
             failPlayback(message)
@@ -1163,7 +1192,7 @@ class PlaybackService : Service() {
                 playlist = playlist.mapIndexed { index, track -> if(index == selected) track.copy(src=renewed) else track }
                 persistPlaylist()
                 // Read current intent here: pause/seek may have changed while the request was running.
-                startTrack(selected,positionMs,playWhenReady,refreshed=true)
+                startTrack(selected,positionMs,playWhenReady,refreshed=true,retried=true)
             }
         }
     }
