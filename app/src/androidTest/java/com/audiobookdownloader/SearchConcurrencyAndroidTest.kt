@@ -46,13 +46,15 @@ class SearchConcurrencyAndroidTest {
     }
 
     @Test fun recentNetworkAndPlaybackEvidenceChangesOrderButPreservesTheControlCatalogue() = runBlocking {
-        val c = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val base = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val c = object : android.content.ContextWrapper(base) {
+            override fun getSharedPreferences(name:String, mode:Int) = base.getSharedPreferences("qa03-$name",mode)
+        }
         val sites = listOf("Bookinfo", "Книгоблуд", AbBookSources.AUDIO_ONLINE)
         val store = c.getSharedPreferences("search_source_timing_v1", 0)
         val page = "https://mob.knigoblud.club/books/step03"
         val title = "QA series"
         val networkTrack = ServiceTrack("01", "https://cdn.example.org/a.mp3", 10000, ChapterIdentity.edition(title,page))
-        val before = store.all.toMap()
         try {
             store.edit().clear().commit()
             AbSearchTiming.record(c,sites[0],SiteSearchResult(emptyList(),"timeout",durationMs=2))
@@ -78,9 +80,7 @@ class SearchConcurrencyAndroidTest {
             }
             assertEquals(collect(sites),collect(priority))
         } finally {
-            store.edit().clear().also { edit ->
-                before.forEach { (k,v) -> when(v) { is Long -> edit.putLong(k,v); is Int -> edit.putInt(k,v) } }
-            }.commit()
+            store.edit().clear().commit()
         }
     }
 

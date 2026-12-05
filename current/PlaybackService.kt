@@ -403,11 +403,22 @@ class PlaybackService : Service() {
         }
     }
 
+    private var rankedPlaybackGeneration = -1L
     private val tickRunnable = object : Runnable {
         override fun run() {
             nextPulseAt=Long.MAX_VALUE
             if(stopped)return
-            if(isPlaying)readPosition()
+            if (isPlaying) {
+                val previous = positionMs
+                readPosition()
+                if (rankedPlaybackGeneration != generation && positionMs > previous && sourceType == "online") {
+                    rankedPlaybackGeneration = generation
+                    playlist.getOrNull(trackIndex)?.let { track ->
+                        runCatching { AbSearchTiming.playbackStarted(this@PlaybackService, bookTitle, track,
+                            playbackPrefs.getString(bookUrlKey(bookTitle), "").orEmpty()) }
+                    }
+                }
+            }
             val now=SystemClock.elapsedRealtime()
             if(stopForExpiredTimer(now))return
             if(isPlaying)updateVolume()
@@ -770,10 +781,6 @@ class PlaybackService : Service() {
             }
             pausedAt = 0L
             player.start()
-            if (sourceType == "online") playlist.getOrNull(trackIndex)?.let { track ->
-                runCatching { AbSearchTiming.playbackStarted(this, bookTitle, track,
-                    playbackPrefs.getString(bookUrlKey(bookTitle), "").orEmpty()) }
-            }
             isPlaying = true
             playbackNote = ""
             trace("Воспроизведение началось")

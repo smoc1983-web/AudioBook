@@ -32,6 +32,9 @@ internal object AbSearchTiming {
     fun playbackStarted(context: Context, book: String, track: ServiceTrack, page: String) {
         if (!isNetworkAudio(track.src) || page.isBlank() || track.editionId.isBlank() ||
             ChapterIdentity.edition(book, page) != track.editionId) return
+        val prefs = context.getSharedPreferences("audiobook_downloader", 0)
+        if (AbSourceAvailability.hidden(AbSourceAvailability.get(prefs, page)) ||
+            AbSourceAvailability.tooSmall(prefs, page) || EditionDownloadRules.isPreview(book, listOf(track.src))) return
         val source = bookSiteName(page)
         if (source in AbBookSources.searchOrder)
             context.getSharedPreferences(STORE, 0).edit().putLong("$source:played", System.currentTimeMillis()).apply()
@@ -59,7 +62,7 @@ internal object AbSearchTiming {
         val previous = if (now - prefs.getLong("$source:observed", 0) in 0..MAX_AGE)
             prefs.getInt("$source:success", 50) else 50
         // Empty search is a valid response. Network errors and timeouts reduce priority.
-        val sample = if (result.error.isBlank()) 100 else 0
+        val sample = when { result.error.isNotBlank() -> 0; result.books.isEmpty() -> 60; else -> 100 }
         val edit = prefs.edit().putInt("$source:success", (3 * previous + sample) / 4)
             .putLong("$source:observed", now)
         if (result.error.isBlank() && result.durationMs > 0) {
