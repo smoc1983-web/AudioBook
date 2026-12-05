@@ -16,7 +16,7 @@ internal object AutomaticProgressBackups {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val mutex=Mutex()
     private val scheduleMutex=Mutex()
-    data class Snapshot(val file:File,val valid:Boolean,val values:Int)
+    data class Snapshot(val file:File,val valid:Boolean,val values:Int,val beforeUpdate:Boolean=false)
     fun preferences(c:Context)=c.getSharedPreferences("automatic_progress_backups_v1",0)
     fun enabled(c:Context)=preferences(c).getBoolean("enabled",false)
     private fun store(c:Context)=ProgressSnapshotStore(File(c.filesDir,"progress-snapshots"),7)
@@ -24,7 +24,7 @@ internal object AutomaticProgressBackups {
         val checked=LibraryBackup.inspect(c,Uri.fromFile(file))
         checked.chapters==0 && validMetadata(checked.values)
     }catch(cancel:CancellationException){throw cancel}catch(_:Exception){false}
-    private fun validMetadata(values:Map<String,Any>):Boolean = try {
+    internal fun validMetadata(values:Map<String,Any>):Boolean = try {
         values.all{(key,value)->when {
             key.startsWith(EditionMetadata.PREFIX)->value is String && EditionMetadata.validSnapshot(value,key.removePrefix(EditionMetadata.PREFIX))
             key.startsWith("book_progress_identity_")-> {
@@ -37,9 +37,10 @@ internal object AutomaticProgressBackups {
     fun failureMessage(error:Exception)=if(error is ProgressSnapshotStore.InvalidSnapshot || error is org.json.JSONException)
         "Копия не прошла проверку данных. Исходные записи и прежние копии сохранены."
         else "Копия не создана. Прежние копии сохранены; проверьте доступ и свободное место."
-    fun snapshots(c:Context):List<Snapshot> = store(c).files().map {file->
+    private fun updateStore(c:Context)=ProgressSnapshotStore(File(c.filesDir,"pre-update-snapshot"),1)
+    fun snapshots(c:Context):List<Snapshot> = (store(c).files()+updateStore(c).files()).sortedByDescending{it.lastModified()}.map {file->
         val preview=try{LibraryBackup.inspect(c,Uri.fromFile(file))}catch(_:Exception){null}
-        Snapshot(file,preview!=null&&preview.chapters==0&&validMetadata(preview.values),preview?.values?.size ?: 0)
+        Snapshot(file,preview!=null&&preview.chapters==0&&validMetadata(preview.values),preview?.values?.size ?: 0,file.parentFile?.name=="pre-update-snapshot")
     }
     suspend fun create(c:Context,check:()->Unit={}):Snapshot=withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -51,6 +52,21 @@ internal object AutomaticProgressBackups {
             Snapshot(saved.file,true,LibraryBackup.inspect(c,Uri.fromFile(saved.file)).values.size)
         }
     }
+    // Called on the updater worker after the APK passed all identity and integrity checks.
+    @JvmStatic fun beforeInstall(c:Context) {
+        try {
+            val store=updateStore(c)
+            synchronized(updateBackupLock) {
+                store.save(System.currentTimeMillis(),{file->
+                    LibraryBackup.export(c,Uri.fromFile(file),emptyList(),false){}
+                },{file->valid(c,file)})
+                preferences(c).edit().putString("status","Сохранена копия перед обновлением").apply()
+            }
+        } catch(e:Exception){throw UpdateBackupFailure(e)}
+    }
+    private val updateBackupLock=Any()
+    class UpdateBackupFailure(cause:Throwable):java.io.IOException("Не удалось сохранить копию перед обновлением. Проверьте коллекции и свободное место, затем повторите установку.",cause)
+
     suspend fun prepareRestore(c:Context) {
         require(!PlaybackService.state.value.isPlaying){"Сначала поставьте плеер на паузу"}
         withContext(Dispatchers.Main.immediate) {

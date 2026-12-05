@@ -157,6 +157,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
     androidx.compose.runtime.CompositionLocalProvider(LocalAbDeviceStatus provides true) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
+            prefs.getString(LibraryCollections.SHELF_WARNING,null)?.let{Text(it,color=theme.error)}
             Row(verticalAlignment=Alignment.CenterVertically) {
                 if(selected!=null) AbIconButton(AbIcon.BACK,"Все коллекции",theme,onClick={selectedShelf=null})
                 Text(selected?.name ?: "Мои коллекции",color=theme.text,fontSize=25.sp,fontWeight=FontWeight.Bold,
@@ -213,7 +214,7 @@ internal fun AbCollectionsScreen(data: AbScreenData,actions: AbActions,books: Li
             val previous=oldName
             val ok=if(previous==null) createShelf(prefs,name) else renameShelf(prefs,previous,name)
             if(ok) {if(selectedShelf==previous) selectedShelf=name.trim();editing=false}
-            else Toast.makeText(context,"Такое название уже есть",Toast.LENGTH_SHORT).show()
+            else Toast.makeText(context,prefs.getString(LibraryCollections.SHELF_WARNING,null) ?: "Такое название уже есть",Toast.LENGTH_LONG).show()
         }
     }
     deleting?.let {value -> AbDialog("Удалить коллекцию?",theme,{deleting=null}) {

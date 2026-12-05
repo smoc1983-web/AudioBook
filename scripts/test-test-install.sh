@@ -13,6 +13,9 @@ if [[ -f "$BASELINE" ]]; then
     old_code="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n1)"
     test -n "$old_code"
     test "$old_code" -lt "$TEST_CODE"
+    adb shell am start -W -n "$PACKAGE/com.audiobookdownloader.MainActivity" >/dev/null
+    sleep 3
+    python3 scripts/test-signed-retention.py seed
     bash scripts/test-signed-profile.sh before
     adb install -r "$APK"
 else
@@ -20,6 +23,7 @@ else
 fi
 
 bash scripts/test-signed-profile.sh after
+if [[ -f "$BASELINE" ]]; then python3 scripts/test-signed-retention.py verify; fi
 adb shell pm path "$PACKAGE" | grep -q 'package:'
 adb shell dumpsys package "$PACKAGE" | grep -F "versionCode=$TEST_CODE"
 adb shell am start -W -n "$PACKAGE/com.audiobookdownloader.MainActivity"

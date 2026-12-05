@@ -64,6 +64,9 @@ final class PreviewUpdater {
         int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
         PackageManager pm=context.getPackageManager();
         PackageInfo candidate=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags),installed=pm.getPackageInfo(context.getPackageName(),flags);
+        if(Build.VERSION.SDK_INT>=24 && candidate!=null && candidate.applicationInfo!=null &&
+                candidate.applicationInfo.minSdkVersion>Build.VERSION.SDK_INT)
+            throw new IOException("Для обновления требуется более новая версия Android");
         Signature[] a=candidate==null?new Signature[0]:signatures(candidate),b=signatures(installed);
         UpdateApkPolicy.identity(candidate==null?null:candidate.packageName,candidate==null?0:code(candidate),candidate==null?null:candidate.versionName,
             a.length==1?PreviewUpdateRules.sha256(a[0].toByteArray()):null,b.length==1?PreviewUpdateRules.sha256(b[0].toByteArray()):null,code(installed),expected);
@@ -84,6 +87,7 @@ final class PreviewUpdater {
             }finally{temp.delete();}
         }
         verifyExpected(snapshot,expected);
+        AutomaticProgressBackups.beforeInstall(context);
         return snapshot;
     }
     File target(){return new File(context.getCacheDir(),"app-updates/"+BuildConfig.UPDATE_APK);}

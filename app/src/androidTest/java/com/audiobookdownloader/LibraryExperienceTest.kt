@@ -203,6 +203,42 @@ class LibraryExperienceTest {
         prefs.edit().clear().commit()
     }
 
+    @Test fun preUpdateCopySurvivesCorruptCollectionAndRestoresWithoutScheduledBackups(){
+        val title="Проверка обновления"
+        val dir=temp("-snapshots").apply{mkdirs()}
+        val fixture=object:android.content.ContextWrapper(context){
+            override fun getFilesDir()=dir
+            override fun getSharedPreferences(name:String,mode:Int)=context.getSharedPreferences(dir.name+name,mode)
+        }
+        val p=fixture.getSharedPreferences("audiobook_downloader",0)
+        val shelves=listOf(Shelf("Полка",listOf(BookRef(title,"",""))))
+        try {
+            assertFalse(AutomaticProgressBackups.enabled(fixture))
+            assertTrue(saveShelves(p,shelves))
+            p.edit().putInt(bookProgressPositionKey(title),54321).putBoolean(AbListeningFeatures.LIBRARY_FILTERS,false)
+                .putStringSet("search_enabled_sources",setOf("А","Б")).putInt("download_parallel_chapters",2).commit()
+            AutomaticProgressBackups.beforeInstall(fixture)
+            val snapshot=AutomaticProgressBackups.snapshots(fixture).single()
+            assertTrue(snapshot.valid && snapshot.beforeUpdate)
+            p.edit().putString(SHELVES_KEY,"[broken").putInt(bookProgressPositionKey(title),1).commit()
+            assertEquals(shelves,loadShelves(p))
+            assertFalse(createShelf(p,"Другая"))
+            assertEquals("[broken",p.getString(SHELVES_KEY,null))
+            try {AutomaticProgressBackups.beforeInstall(fixture);fail("Corrupt collection replaced a good snapshot")}
+            catch(expected:AutomaticProgressBackups.UpdateBackupFailure){}
+            assertEquals(snapshot.file,AutomaticProgressBackups.snapshots(fixture).single().file)
+            val uri=Uri.fromFile(snapshot.file)
+            val preview=LibraryBackup.inspect(fixture,uri)
+            p.edit().remove("search_enabled_sources").remove("download_parallel_chapters").commit()
+            LibraryBackup.restore(fixture,uri,null,preview){}
+            assertEquals(shelves,loadShelves(p))
+            assertEquals(54321,p.getInt(bookProgressPositionKey(title),0))
+            assertEquals(setOf("А","Б"),p.getStringSet("search_enabled_sources",null))
+            assertEquals(2,p.getInt("download_parallel_chapters",0))
+            assertFalse(p.contains(LibraryCollections.SHELF_WARNING))
+        } finally {p.edit().clear().commit();AutomaticProgressBackups.preferences(fixture).edit().clear().commit();dir.deleteRecursively()}
+    }
+
     @Test fun statisticsIgnoreSeeksStallsAndTruncatedStreams(){
         val meter=ListeningMeter()
         assertEquals(0L,meter.sample(1000,0,2f))
