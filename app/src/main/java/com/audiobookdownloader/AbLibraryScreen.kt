@@ -120,6 +120,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 @Composable
 internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: LibrarySyncState,
     prefs: android.content.SharedPreferences,theme: AbTheme,onMenu:(BookRef)->Unit,onAccess:()->Unit) {
+    var statistics by remember {mutableStateOf(false)}
+    if(statistics)AbStatisticsDialog(prefs,theme){statistics=false}
     val durationCache by AbAudioDurations.state.collectAsState()
     var listening by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf(false)}
     var selectedShelf by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf<String?>(null)}
@@ -178,6 +180,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
                 AbIconButton(AbIcon.SYNC,"Синхронизация библиотеки",theme,onClick=onAccess)
             }
             Spacer(Modifier.height(12.dp))
+            AbButton("Статистика прослушивания",theme){statistics=true}
             AbChips(listOf("В работе","Мои книги"),if(listening)0 else 1,theme){listening=it==0}
             if(!listening) {
                 Spacer(Modifier.height(8.dp))

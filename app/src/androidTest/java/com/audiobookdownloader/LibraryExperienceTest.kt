@@ -203,6 +203,42 @@ class LibraryExperienceTest {
         prefs.edit().clear().commit()
     }
 
+    @Test fun statisticsIgnoreSeeksStallsAndTruncatedStreams(){
+        val meter=ListeningMeter()
+        assertEquals(0L,meter.sample(1000,0,2f))
+        assertEquals(500L,meter.sample(1500,1000,2f))
+        assertEquals(0L,meter.sample(2000,1000,2f))
+        assertEquals(0L,meter.sample(2500,9500,2f))
+        assertFalse(meter.reachedEnd(2500,10000))
+        meter.reset()
+        assertEquals(0L,meter.sample(9000,9500,1f))
+        assertEquals(500L,meter.sample(9500,10000,1f))
+        assertTrue(meter.reachedEnd(9500,10000))
+        assertFalse(meter.reachedEnd(12500,10000))
+        meter.reset()
+        assertFalse(meter.reachedEnd(9501,10000))
+    }
+
+    @Test fun statisticsSplitAcrossNewYearAndRankOnlyHeardBooks(){
+        val p=context.getSharedPreferences("statistics-fixture",0)
+        val c=java.util.Calendar.getInstance().apply{clear();set(2026,0,1,0,0,1)}
+        val url="https://example.invalid/test-edition"
+        try {
+            val title="Проверка статистики"
+            abRememberCatalog(p,BookLink(title,url,author="Автор",genres=listOf("Роман")))
+            val stats=ListeningStatistics(p)
+            stats.add(title,ChapterIdentity.edition(title,url),3000,c.timeInMillis)
+            stats.flush(finished=true)
+            stats.flush(finished=true)
+            val s=listeningSummary(p,c)
+            assertEquals(1000L,s.today);assertEquals(1000L,s.month);assertEquals(1000L,s.year)
+            assertEquals(1,s.finished);assertEquals(listOf("Автор" to 3000L),s.authors)
+            assertEquals(listOf("Роман" to 3000L),s.genres)
+            c.add(java.util.Calendar.DATE,-1)
+            assertEquals(2000L,listeningSummary(p,c).year)
+        } finally {p.edit().clear().commit()}
+    }
+
     @Test fun coverQuotaEvictsOldestAndKeepsActiveDownloads(){
         val folder=File(context.cacheDir,"cover-quota-"+UUID.randomUUID()).apply{mkdirs()}
         try {
