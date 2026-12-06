@@ -64,6 +64,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     var menuBook by remember { mutableStateOf<BookRef?>(null) }
     var shelfBook by remember { mutableStateOf<BookRef?>(null) }
     var catalogue by remember { mutableStateOf<Map<String,SiteSearchResult>>(emptyMap()) }
+    var cachedCatalogue by remember { mutableStateOf<Map<String,SiteSearchResult>>(emptyMap()) }
     var crashReportRequest by remember {mutableStateOf(0)}
     var catalogueRequested by remember(automaticCatalogs) {mutableStateOf(automaticCatalogs)}
     var catalogueReady by remember(browserGeneration) {mutableStateOf(false)}
@@ -81,6 +82,13 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     }
     val catalogueWork=androidx.compose.runtime.rememberCoroutineScope()
     val housekeepingContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val discoverySources=if(data.searchSource.isBlank())AbBookSources.enabled(prefs) else listOf(data.searchSource)
+    val discoveryOrder=remember(discoverySources){AbSearchTiming.order(housekeepingContext,discoverySources)}
+    LaunchedEffect(housekeepingContext,discoverySources) {
+        val saved=AbDiscoveryCache.read(housekeepingContext,discoverySources)
+        // A delayed cache read cannot replace newly received live cards.
+        cachedCatalogue=saved+cachedCatalogue
+    }
     LaunchedEffect(data.searching,data.searchScreenId,data.page) {
         if(!data.searching)AbLibraryHousekeeping.request(housekeepingContext)
     }
@@ -88,10 +96,13 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     if(foreground && catalogueReady && catalogueRequested && data.page==AppPage.SEARCH && !data.searchActive &&
         data.onlineBook==null && data.results.isEmpty() && !data.searching && !data.cycleBrowsing) {
         key(browserGeneration,data.searchSource) {AbDiscoveryLoaders(catalogue,
-            if(data.searchSource.isBlank())AbBookSources.enabled(prefs) else listOf(data.searchSource)) {site,result ->
+            discoveryOrder) {site,result ->
             result.books.forEach {abRememberCatalog(prefs,it)}
             catalogue=catalogue+(site to result)
-            catalogueWork.launch { AbSearchCache.indexBooks(housekeepingContext,result.books) }
+            if(result.books.isNotEmpty()&&result.error.isBlank()){
+                cachedCatalogue=cachedCatalogue+(site to result.copy(fromCache=true))
+                catalogueWork.launch { AbDiscoveryCache.save(housekeepingContext,site,result) }
+            }
         }}
     }
     val state=data.playback
@@ -141,7 +152,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
                 when(shownPage) {
                     AppPage.SEARCH -> AbSearchScreen(data,actions,sync.books.value,prefs,theme,
                         onMenu={menuBook=it},catalogue=catalogue,catalogueRequested=catalogueRequested,
-                        onLoadCatalogue={catalogue=emptyMap();catalogueRequested=true})
+                        onLoadCatalogue={catalogue=emptyMap();catalogueRequested=true},cachedCatalogue=cachedCatalogue)
                     AppPage.LIBRARY -> AbLibraryScreen(data,actions,sync,prefs,theme,
                         onMenu={menuBook=it},onAccess={libraryAccess=true})
                     AppPage.COLLECTIONS -> AbCollectionsScreen(data,actions,sync.books.value,prefs,theme)
