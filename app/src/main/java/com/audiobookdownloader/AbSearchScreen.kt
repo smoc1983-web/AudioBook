@@ -255,6 +255,11 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
         }
         item {
             AbTextField(data.query,"Название, автор или ссылка",theme,{actions.query(it);historyOpen=true},{historyOpen=false;actions.search()})
+            val supportsTorrents = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+            AbButton(if (supportsTorrents) "Аудиокниги на Rutor · BitTorrent" else "BitTorrent доступен с Android 9",
+                theme,enabled=supportsTorrents) {
+                sourceContext.startActivity(android.content.Intent(sourceContext,TorrentActivity::class.java).putExtra("query",data.query))
+            }
             if(historyOpen||data.query.isBlank()){
                 val suggestions=AbQueryHistory.suggestions(queryHistory,data.query)
                 if(suggestions.isNotEmpty()){

@@ -35,6 +35,8 @@
         <data android:scheme="content" android:mimeType="application/ogg" />
       </intent-filter>
     </activity>
+    <activity android:name=".TorrentActivity" android:exported="false" android:label="Rutor · BitTorrent" />
+    <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" />
     <activity android:name="com.audiobookdownloader.CollectionTransferActivity" android:exported="false" android:label="Перенос коллекций" />
     <service android:name="com.audiobookdownloader.AbSearchForegroundService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="true" />
     <service android:name="com.audiobookdownloader.PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" />
