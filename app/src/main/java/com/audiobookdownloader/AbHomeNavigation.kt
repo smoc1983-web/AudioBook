@@ -38,9 +38,7 @@ internal const val AB_PRODUCT_NAME=BuildConfig.PRODUCT_NAME
 @Composable
 internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySyncState,
     prefs: android.content.SharedPreferences,foreground: Boolean,browserGeneration: Int,automaticCatalogs: Boolean) {
-    val theme=remember(data.skin,data.version) {abTheme(data.skin).copy(
-        dim=prefs.getFloat("appearance_dim",0f).coerceIn(0f,.8f),
-        cardOpacity=prefs.getFloat("appearance_card_opacity",-1f).let{if(it<0)-1f else it.coerceIn(.65f,1f)})}
+    val theme=remember(data.skin,data.version) { abAppearanceTheme(prefs,data.skin) }
     val baseDensity=androidx.compose.ui.platform.LocalDensity.current
     val textScale=prefs.getFloat("appearance_text_scale",1f).coerceIn(.85f,1.5f)
     val readableDensity=remember(baseDensity,textScale){androidx.compose.ui.unit.Density(baseDensity.density,baseDensity.fontScale*textScale)}

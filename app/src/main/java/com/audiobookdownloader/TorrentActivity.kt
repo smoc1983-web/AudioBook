@@ -16,6 +16,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import java.io.File
@@ -24,14 +30,34 @@ import kotlinx.coroutines.*
 class TorrentActivity: ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { Screen() } } }
+        setContent {
+            val prefs = remember { getSharedPreferences("audiobook_downloader",0) }
+            val theme = remember { abAppearanceTheme(prefs) }
+            val density = LocalDensity.current
+            val scale = prefs.getFloat("appearance_text_scale",1f).coerceIn(.85f,1.5f)
+            SideEffect {
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
+                bars.isAppearanceLightStatusBars = theme.light
+                bars.isAppearanceLightNavigationBars = theme.light
+            }
+            CompositionLocalProvider(LocalDensity provides Density(density.density,density.fontScale*scale),
+                LocalContentColor provides theme.text) {
+                Box(Modifier.fillMaxSize()) {
+                    AbThemeBackdrop(theme,prefs.getString("custom_background_uri",null),Modifier.fillMaxSize())
+                    Screen(theme)
+                }
+            }
+        }
     }
 
-    @Composable private fun Screen() {
+    @Composable private fun Screen(theme: AbTheme) {
         val scope = rememberCoroutineScope()
         var query by rememberSaveable { mutableStateOf(intent.getStringExtra("query").orEmpty().take(8192)) }
         var unmetered by rememberSaveable { mutableStateOf(true) }
         var books by remember { mutableStateOf(emptyList<RutorBook>()) }
+        var expanded by remember { mutableStateOf<RutorBook?>(null) }
+        var attempt by remember { mutableIntStateOf(0) }
+        val contents = rememberTorrentContents(expanded,attempt)
         var jobs by remember { mutableStateOf(emptyList<TorrentJob>()) }
         var message by rememberSaveable { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
@@ -60,27 +86,35 @@ class TorrentActivity: ComponentActivity() {
         LazyColumn(Modifier.fillMaxSize().systemBarsPadding().imePadding(),contentPadding=PaddingValues(16.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             item {
-                TextButton(onClick={ finish() }) { Text("Назад") }
-                Text("Rutor · BitTorrent",style=MaterialTheme.typography.headlineSmall)
-                OutlinedTextField(query,{ query = it.take(8192) },Modifier.fillMaxWidth(),
-                    label={ Text("Название книги или magnet-ссылка") },maxLines=3)
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Checkbox(unmetered,{ unmetered=it },enabled=!busy)
-                    Text("Только безлимитное соединение")
-                }
-                Text("Во время загрузки главы передаются другим участникам со скоростью до 64 КиБ/с. После загрузки раздача останавливается.",
-                    style=MaterialTheme.typography.bodySmall)
-                Button(enabled=!busy,onClick={
-                    if (query.trim().startsWith("magnet:",true)) add("",query.trim(),"",null)
-                    else action {
-                        books = emptyList()
-                        books = RutorCatalog.search(query)
-                        message = if (books.isEmpty()) "Аудиокниги в этой выдаче не найдены" else "Найдено раздач: " + books.size
+                Column(Modifier.fillMaxWidth().abGlass(theme,18).padding(14.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        AbIconButton(AbIcon.BACK,"Назад",theme,onClick={ finish() })
+                        Text("Rutor · BitTorrent",color=theme.text,fontWeight=FontWeight.Bold,fontSize=22.sp)
                     }
-                }) { Text(if(query.trim().startsWith("magnet:",true)) "Скачать по magnet" else if(query.isBlank()) "Новые аудиокниги на Rutor" else "Найти на Rutor") }
-                TextButton(enabled=!busy,onClick={ picker.launch(arrayOf("*/*")) }) { Text("Открыть файл .torrent") }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (message.isNotBlank()) Text(message)
+                    AbTextField(query,"Название книги или magnet-ссылка",theme,{query=it.take(8192)})
+                    Row(Modifier.fillMaxWidth().toggleable(value=unmetered,enabled=!busy,role=Role.Checkbox,
+                        onValueChange={ unmetered=it }),verticalAlignment=Alignment.CenterVertically) {
+                        Checkbox(unmetered,null,colors=CheckboxDefaults.colors(checkedColor=theme.accent,
+                            uncheckedColor=theme.muted,checkmarkColor=theme.background))
+                        Text("Только безлимитное соединение",color=theme.text,modifier=Modifier.padding(start=8.dp))
+                    }
+                    Text("Во время загрузки главы передаются другим участникам со скоростью до 64 КиБ/с. После загрузки раздача останавливается.",
+                        color=theme.muted,fontSize=13.sp)
+                    val label = if(query.trim().startsWith("magnet:",true)) "Скачать по magnet" else if(query.isBlank()) "Новые аудиокниги на Rutor" else "Найти на Rutor"
+                    AbButton(label,theme,primary=true,enabled=!busy) {
+                        if (query.trim().startsWith("magnet:",true)) add("",query.trim(),"",null)
+                        else action {
+                            expanded = null
+                            books = emptyList()
+                            books = RutorCatalog.search(query)
+                            message = if (books.isEmpty()) "Аудиокниги в этой выдаче не найдены" else "Найдено раздач: " + books.size
+                        }
+                    }
+                    AbButton("Открыть файл .torrent",theme,enabled=!busy) { picker.launch(arrayOf("*/*")) }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=theme.accent)
+                    if (message.isNotBlank()) Text(message,color=theme.text)
+                }
             }
             if (jobs.isNotEmpty()) item { Text("Загрузки",style=MaterialTheme.typography.titleLarge) }
             items(jobs,key={it.workId.toString()}) { job ->
@@ -92,7 +126,7 @@ class TorrentActivity: ComponentActivity() {
                         runCatching { File(TorrentJobs.folder(this@TorrentActivity,job.hash),"edition").readText() }.getOrDefault("")
                     }
                 }
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                Column(Modifier.fillMaxWidth().abGlass(theme,18).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(job.title,style=MaterialTheme.typography.titleMedium)
                     Text(when(state) {
                         WorkInfo.State.RUNNING -> info?.progress?.getString("status") ?: "Запуск движка"
@@ -102,23 +136,19 @@ class TorrentActivity: ComponentActivity() {
                         WorkInfo.State.CANCELLED -> "Приостановлено"
                         null -> if(edition.isNotBlank()) "В библиотеке" else "Ожидает запуска"
                     })
-                    if (edition.isNotBlank()) TextButton(onClick={
+                    if (edition.isNotBlank()) AbButton("Открыть книгу",theme) {
                         startActivity(Intent(this@TorrentActivity,MainActivity::class.java).setAction(AbWidgetRoutes.IMPORTED)
                             .putExtra("edition",edition)); finish()
-                    }) { Text("Открыть книгу") }
-                    Row {
-                        if (state != null && !state.isFinished) TextButton(onClick={ wm.cancelWorkById(job.workId) }) { Text("Пауза") }
-                        else if (edition.isBlank()) TextButton(enabled=!busy,onClick={ action { TorrentJobs.resume(this@TorrentActivity,job) } }) { Text("Возобновить") }
-                        TextButton(enabled=!busy,onClick={ action { TorrentJobs.remove(this@TorrentActivity,job) } }) { Text("Убрать загрузку") }
                     }
-                } }
+                    if (state != null && !state.isFinished) AbButton("Пауза",theme) { wm.cancelWorkById(job.workId) }
+                    else if (edition.isBlank()) AbButton("Возобновить",theme,enabled=!busy) { action { TorrentJobs.resume(this@TorrentActivity,job) } }
+                    AbButton("Убрать загрузку",theme,enabled=!busy) { action { TorrentJobs.remove(this@TorrentActivity,job) } }
+                }
             }
             items(books,key={it.torrentId}) { book ->
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                    Text(book.name,style=MaterialTheme.typography.titleMedium)
-                    Text(book.size + " · раздают " + book.seeds)
-                    TextButton(enabled=!busy,onClick={ add(book.name,book.magnet,book.torrentId,null) }) { Text("Скачать аудио") }
-                } }
+                TorrentResultCard(book,expanded==book,contents,theme,!busy,
+                    toggle={ expanded=if(expanded==book) null else book },
+                    retry={ attempt++ },download={ add(book.name,book.magnet,book.torrentId,null) })
             }
         }
     }

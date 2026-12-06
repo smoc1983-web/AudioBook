@@ -135,6 +135,14 @@ class TorrentEngineTest {
         Unit
     }
 
+    @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {
+        val raw = metadata("Book",wav(),ByteArray(17000))
+        val hash = TorrentInfo(raw).infoHash().toHex()
+        assertEquals(listOf(TorrentEntry("Book/track.wav",65536),TorrentEntry("Book/note.pdf",17000)),
+            RutorCatalog.filesFromMetadata("magnet:?xt=urn:btih:$hash",raw))
+        assertTrue(runCatching { RutorCatalog.filesFromMetadata("magnet:?xt=urn:btih:"+"0".repeat(40),raw) }.isFailure)
+    }
+
     @Test fun mixedRutorListFiltersTextAndPreservesMagnetIdentity() {
         val hash = "a".repeat(40)
         fun row(id: Int, title: String) = "<tr class='gai'><td><a href='magnet:?xt=urn:btih:$hash'>M</a>" +

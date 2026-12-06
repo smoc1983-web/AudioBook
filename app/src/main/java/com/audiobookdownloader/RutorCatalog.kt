@@ -10,7 +10,29 @@ import java.net.URL
 
 internal data class RutorBook(val name: String, val magnet: String, val torrentId: String, val size: String, val seeds: String)
 
+internal data class TorrentEntry(val path: String, val bytes: Long)
+
 internal object RutorCatalog {
+    suspend fun files(book: RutorBook): List<TorrentEntry> = withContext(Dispatchers.IO) {
+        filesFromMetadata(book.magnet,metadata(book.torrentId))
+    }
+
+    internal fun filesFromMetadata(magnet: String, bytes: ByteArray): List<TorrentEntry> {
+        require(bytes.size in 1..TorrentEngine.maxMetadata) { "Недопустимый размер .torrent" }
+        val info = org.libtorrent4j.TorrentInfo(bytes)
+        require(info.isValid && info.infoHash().toHex().equals(TorrentEngine.magnetHash(magnet), true)) {
+            "Метаданные не совпадают с выбранной раздачей"
+        }
+        require(info.numFiles() in 1..8192) { "Недопустимое число файлов в раздаче" }
+        val storage = info.files()
+        return (0 until info.numFiles()).mapNotNull { index ->
+            if (storage.fileFlags(index).and_(org.libtorrent4j.FileStorage.FLAG_PAD_FILE).non_zero()) return@mapNotNull null
+            val path = storage.filePath(index)
+            require(path.length in 1..2048 && path.none { it.isISOControl() }) { "Некорректное имя файла" }
+            TorrentEntry(path,storage.fileSize(index))
+        }
+    }
+
     private val audio = Regex("""(?i)(аудиокниг|аудиоспектакл|\b(mp3|мр3|m4b|m4a|flac|ogg|opus|aac|wav)\b)""")
     private val id = Regex("""^/torrent/(\d{1,12})/""")
 
