@@ -136,12 +136,9 @@ jobs:
           profile: pixel_6
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
-          script: |
-            if [[ "${GITHUB_HEAD_REF:-}" == "qa/apk-abi-optimization-20261206" ]]; then
-              # Exercise the actual single-ABI debug variant on the matching emulator.
-              export ORG_GRADLE_PROJECT_audiobookNativeAbi=x86_64
-            fi
-            bash tools/tests/search-download-qa.sh
+          script: bash tools/tests/search-download-qa.sh
+        env:
+          ORG_GRADLE_PROJECT_audiobookNativeAbi: ${{ github.head_ref == 'qa/apk-abi-optimization-20261206' && 'x86_64' || 'universal' }}
       - name: Refactor regressions and download recovery across emulator reboot
         if: github.head_ref == 'refactor/bookinfo-scripts-20261125'
         uses: reactivecircus/android-emulator-runner@v2
