@@ -43,6 +43,45 @@ jobs:
                   with bundle.open(f"lib/{abi}/libtorrent4j.so") as native:
                       assert native.read(4) == b"\x7fELF", abi
           PYTHON
+      - name: Measure and verify ARM64 and x86_64 APKs
+        if: github.head_ref == 'qa/apk-abi-optimization-20261206'
+        run: |
+          set -euo pipefail
+          mkdir -p abi-audit
+          cp app/build/outputs/apk/release/*.apk abi-audit/universal.apk
+          for abi in arm64-v8a x86_64; do
+            GITHUB_RUN_NUMBER=104 gradle :app:assembleRelease -PaudiobookChannel=test "-PaudiobookNativeAbi=$abi" --max-workers=2 --console=plain
+            cp app/build/outputs/apk/release/*.apk "abi-audit/$abi.apk"
+          done
+          python3 - <<'PYTHON'
+          import json, pathlib, zipfile
+          root = pathlib.Path("abi-audit")
+          report = {}
+          expected = {"universal": {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"},
+                      "arm64-v8a": {"arm64-v8a"}, "x86_64": {"x86_64"}}
+          for variant, abis in expected.items():
+              apk = root / (variant + ".apk")
+              with zipfile.ZipFile(apk) as z:
+                  native = [i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+                  actual = {i.filename.split("/")[1] for i in native}
+                  assert actual == abis, (variant, actual, abis)
+                  sizes = {}
+                  for abi in abis:
+                      assert z.read("lib/" + abi + "/libtorrent4j.so")[:4] == b"\x7fELF", abi
+                      sizes[abi] = sum(i.compress_size for i in native if i.filename.split("/")[1] == abi)
+                  report[variant] = {"apk_bytes": apk.stat().st_size, "native_zip_bytes": sizes}
+          for variant in ("arm64-v8a", "x86_64"):
+              assert report[variant]["apk_bytes"] < report["universal"]["apk_bytes"]
+          (root / "sizes.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          PYTHON
+      - name: Upload ABI size evidence
+        if: always() && github.head_ref == 'qa/apk-abi-optimization-20261206'
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-abi-size-audit
+          path: abi-audit/sizes.json
+          if-no-files-found: warn
       - name: Compare unsigned Test release sizes for the Activity refactor
         if: github.head_ref == 'refactor/bookinfo-scripts-20261125'
         run: |
