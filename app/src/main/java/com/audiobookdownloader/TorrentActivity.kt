@@ -92,6 +92,8 @@ class TorrentActivity: ComponentActivity() {
                         AbIconButton(AbIcon.BACK,"Назад",theme,onClick={ finish() })
                         Text("Rutor · BitTorrent",color=theme.text,fontWeight=FontWeight.Bold,fontSize=22.sp)
                     }
+                    Text("Внимание: поиск и скачивание с Rutor — только через Wi-Fi.",
+                        color=theme.text,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
                     AbTextField(query,"Название книги или magnet-ссылка",theme,{query=it.take(8192)})
                     Row(Modifier.fillMaxWidth().toggleable(value=unmetered,enabled=!busy,role=Role.Checkbox,
                         onValueChange={ unmetered=it }),verticalAlignment=Alignment.CenterVertically) {
