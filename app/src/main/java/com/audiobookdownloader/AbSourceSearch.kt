@@ -14,17 +14,18 @@ fun UnifiedBookSearch(query: String, prefs: android.content.SharedPreferences,
     val requested=sources.filter{it in AbBookSources.searchOrder}.distinct()
     val report by androidx.compose.runtime.rememberUpdatedState(onResult)
     AbSearchTaskEffect(context,Triple(query,requested,prefs),onStopped) {
-        abRunUnifiedBookSearch(context,query,prefs,requested,refreshCached,onCached){site,result->report(site,result)}
+        abRunUnifiedBookSearch(context,query,prefs,requested,refreshCached,onCached=onCached){site,result->report(site,result)}
     }
 }
 
 internal suspend fun abRunUnifiedBookSearch(context:android.content.Context,query:String,
     prefs:android.content.SharedPreferences,requested:List<String>,refreshCached:Boolean,
+    priorPreview:Map<String,SiteSearchResult>?=null,
     onCached:suspend (Map<String,SiteSearchResult>)->Unit,
     report:suspend (String,SiteSearchResult)->Unit) {
         // Bounded browser concurrency; slow sitemap enumeration starts last.
         val timing=AbSearchTiming.snapshot(context,requested)
-        val scheduled=AbSearchTiming.order(requested.sortedBy{if(it==AbBookSources.AZBYKA)1 else 0},timing)
+        val scheduled=AbSearchTiming.order(context,requested.sortedBy{if(it==AbBookSources.AZBYKA)1 else 0},timing)
         val mode=AbSearchDiagnostics.mode(prefs)
         val session=runCatching{AbSearchDiagnostics.begin(context,query,scheduled,mode)}.getOrDefault("")
         try {
@@ -36,18 +37,17 @@ internal suspend fun abRunUnifiedBookSearch(context:android.content.Context,quer
                 }
             }
             val deliver:suspend (String,SiteSearchResult)->Unit={site,result->
-                AbSearchTiming.record(context,site,result)
                 if(session.isNotBlank())runCatching{AbSearchDiagnostics.result(context,session,site,result)}
                 report(site,AbGlobalBookResults.nativeResult(result,query))
             }
             if(refreshCached && mode==AbSearchNetworkMode.NORMAL){
                 AbSearchCoordinator.refresh(scheduled,timeout,{site->AbSearchCache.getPreview(context,site,query)},fetch,
-                    {saved->onCached(saved.mapValues{(_,result)->AbGlobalBookResults.nativeResult(result,query)})},deliver)
+                    {saved->onCached(saved.mapValues{(_,result)->AbGlobalBookResults.nativeResult(result,query)})},deliver,priorPreview){site,fresh->AbSearchTiming.record(context,site,fresh)}
             }else{
                 AbSearchCoordinator.search(scheduled,timeout,{site->
                     val cached=if(mode==AbSearchNetworkMode.NORMAL)AbSearchCache.get(context,site,query) else null
                     cached?.copy(fromCache=true) ?: fetch(site)
-                },deliver)
+                }){site,result->AbSearchTiming.record(context,site,result);deliver(site,result)}
             }
         } finally {if(session.isNotBlank())runCatching{AbSearchDiagnostics.finish(context,session)}}
     }

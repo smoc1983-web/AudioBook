@@ -59,10 +59,13 @@ internal object AbSearchCoordinator {
         cached: suspend (String)->SiteSearchResult?,
         fetch: suspend (String)->SiteSearchResult,
         preview: suspend (Map<String,SiteSearchResult>)->Unit,
-        report: suspend (String,SiteSearchResult)->Unit) {
-        val saved=cachedPreview(sources,cached)
-        if(saved.isNotEmpty())preview(saved.toMap())
+        report: suspend (String,SiteSearchResult)->Unit,
+        priorPreview: Map<String,SiteSearchResult>? = null,
+        observeFresh: (String,SiteSearchResult)->Unit = {_,_->}) {
+        val saved=priorPreview ?: cachedPreview(sources,cached)
+        if(priorPreview==null && saved.isNotEmpty())preview(saved.toMap())
         search(sources,timeoutMs,fetch){site,fresh->
+            observeFresh(site,fresh)
             val old=saved[site]
             val result=if(old!=null && old.books.isNotEmpty() && fresh.error.isNotBlank()){
                 if(fresh.books.isEmpty())old.copy(error=fresh.error,fromCache=true,durationMs=fresh.durationMs)

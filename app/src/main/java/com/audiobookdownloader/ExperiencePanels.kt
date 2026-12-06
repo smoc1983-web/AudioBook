@@ -68,6 +68,13 @@ internal val LocalAbBookCardContext=staticCompositionLocalOf<BookCardContext?>{n
     AbDialog("Загрузки",theme,dismiss) {
         Text("Очередь сохраняется после закрытия приложения. Android продолжает принятые загрузки в фоне; система может отложить запуск следующих глав.",color=theme.muted,fontSize=13.sp)
         AbOptions(listOf("Любая сеть","Только Wi-Fi"),if(prefs.getBoolean("experience_wifi_only",false))1 else 0,theme){prefs.edit().putBoolean("experience_wifi_only",it==1).apply();revision++}
+        Text("Одновременно загружать глав",color=theme.text,fontSize=13.sp)
+        val choices=AbPersistentDownloads.parallelChoices.toList()
+        var parallel by remember { mutableStateOf(AbPersistentDownloads.parallelLimit(context)) }
+        AbOptions(choices.map(Int::toString),choices.indexOf(parallel),theme){index->
+            parallel=choices[index]
+            AbPersistentDownloads.setParallelLimit(context,parallel)
+        }
         Text("Настройка сети применяется к новым главам. Пауза очереди не прерывает уже начатые главы.",color=theme.muted,fontSize=12.sp)
         if(notice.isNotBlank())Text(notice,color=theme.error,fontSize=13.sp)
         if(recoveryNotice.isNotBlank()&&recoveryNotice!=notice)Text(recoveryNotice,color=theme.error,fontSize=13.sp)
@@ -83,6 +90,7 @@ internal val LocalAbBookCardContext=staticCompositionLocalOf<BookCardContext?>{n
                 Text(q.title,color=theme.muted,fontSize=12.sp)
                 if(q.state=="verifying")Text("Проверка файла",color=theme.accent,fontSize=12.sp)
                 if(q.total>0){AbProgress((q.bytes.toDouble()/q.total).toFloat(),theme,Modifier.fillMaxWidth());Text(formatFileSize(q.bytes)+" / "+formatFileSize(q.total),color=theme.muted,fontSize=12.sp)}
+                if(q.state=="active")q.rate?.label(q.total)?.let{Text(it,color=theme.muted,fontSize=12.sp)}
                 if(q.error.isNotBlank())Text(q.error,color=theme.muted,fontSize=12.sp)
             }
             val paused=remember(book,revision,rows){AbPersistentDownloads.paused(context,book)}

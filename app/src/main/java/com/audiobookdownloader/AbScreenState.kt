@@ -7,7 +7,7 @@ import java.io.File
 
 /** Ephemeral screen state; persistent/saveable values retain their existing stores. */
 @androidx.compose.runtime.Stable
-internal class AbAppUiState(prefs: android.content.SharedPreferences) {
+internal class AbAppUiState(private val prefs: android.content.SharedPreferences) {
     var appSkin by mutableStateOf( abReadGlassSkin(prefs) )
     var customBackgroundUri by mutableStateOf( prefs.getString( "custom_background_uri", null ) )
     var currentUrl by mutableStateOf("")
@@ -90,7 +90,21 @@ internal class AbAppUiState(prefs: android.content.SharedPreferences) {
     }
     fun activeSearchBooks():List<BookLink> =
         if(searchBehindBook)searchReturns.lastOrNull()?.books.orEmpty() else bookLinks
+    private var searchStartedAt = 0L
+    private var firstCardMs = -1L
+    fun beginSearchMeasurement() {
+        searchStartedAt = android.os.SystemClock.elapsedRealtime()
+        firstCardMs = -1L
+    }
+    fun finishSearchMeasurement() {
+        if (searchStartedAt == 0L) return
+        prefs.edit().putLong("search_first_card_ms", firstCardMs)
+            .putLong("search_complete_ms", android.os.SystemClock.elapsedRealtime() - searchStartedAt).apply()
+        searchStartedAt = 0L
+    }
     fun publishSearch(books:List<BookLink>?=null,message:String?=null,cycle:BookCycle?=null,finished:Boolean=false){
+        if (!books.isNullOrEmpty() && firstCardMs < 0 && searchStartedAt > 0)
+            firstCardMs = android.os.SystemClock.elapsedRealtime() - searchStartedAt
         if(searchBehindBook){
             val saved=searchReturns.lastOrNull()?:return
             searchReturns=searchReturns.dropLast(1)+saved.copy(

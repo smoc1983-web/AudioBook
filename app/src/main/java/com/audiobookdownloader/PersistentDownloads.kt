@@ -13,18 +13,20 @@ import java.util.concurrent.TimeUnit
 internal data class QueuedChapter(val key:String,val book:String,val title:String,val src:String,
     val duration:Int=0,val job:Long=0,val state:String="queued",val bytes:Long=0,val total:Long=-1,
     val error:String="",val editionUrl:String="",val initialSrc:String=src,val refreshAttempts:Int=0,
-    val transientAttempts:Int=0,val retryAt:Long=0,val wifiOnly:Boolean=false) {
+    val transientAttempts:Int=0,val retryAt:Long=0,val wifiOnly:Boolean=false,val rate:AbTransferSample?=null) {
     fun json()=JSONObject().put("key",key).put("book",book).put("title",title).put("src",src)
         .put("duration",duration).put("job",job).put("state",state).put("bytes",bytes).put("total",total).put("error",error).put("editionUrl",editionUrl)
         .apply {if(initialSrc!=src)put("initialSrc",initialSrc);if(refreshAttempts>0)put("refreshAttempts",refreshAttempts);if(transientAttempts>0)put("transientAttempts",transientAttempts);if(retryAt>0)put("retryAt",retryAt);if(wifiOnly)put("wifiOnly",true)}
 }
 internal fun abDownloadObservation(row:QueuedChapter,status:Int?,downloaded:Long,total:Long,
-    providerAvailable:Boolean=true):QueuedChapter {
+    providerAvailable:Boolean=true, reason:Int=0, nowMs:Long=System.nanoTime()/1_000_000L):QueuedChapter {
     if(!providerAvailable)return row
     return when(status) {
-        DownloadManager.STATUS_SUCCESSFUL->row.copy(state="verifying",bytes=if(downloaded>=0)downloaded else row.bytes,total=if(total>0)total else row.total,error="")
-        DownloadManager.STATUS_FAILED,null->row.copy(state="error",error="Android не завершил загрузку. Можно повторить.")
-        else->row.copy(bytes=if(downloaded>=0)downloaded else row.bytes,total=if(total>=0)total else row.total,
+        DownloadManager.STATUS_SUCCESSFUL->row.copy(state="verifying",rate=null,bytes=if(downloaded>=0)downloaded else row.bytes,total=if(total>0)total else row.total,error="")
+        DownloadManager.STATUS_FAILED,null->row.copy(state="error",rate=null,
+            error=if(reason>0)abDownloadReason(reason) else "Android не завершил загрузку. Можно повторить.")
+        else->row.copy(bytes=if(downloaded>=0)downloaded else row.bytes,total=if(total>0)total else row.total,
+            rate=if(status==DownloadManager.STATUS_RUNNING && downloaded>=0) AbTransferSample.observe(row,downloaded,nowMs) else null,
             error=if(status==DownloadManager.STATUS_PAUSED)"Ожидание сети или Wi-Fi" else "")
     }
 }
@@ -92,7 +94,7 @@ internal object AbPersistentDownloads {
         return raw
     }
     private fun sameIntents(a:List<QueuedChapter>,b:List<QueuedChapter>) =
-        a.size==b.size && a.zip(b).all{(x,y)->x.copy(bytes=0,total=0)==y.copy(bytes=0,total=0)}
+        a.size==b.size && a.zip(b).all{(x,y)->x.copy(bytes=0,total=0,rate=null)==y.copy(bytes=0,total=0,rate=null)}
     private fun write(c:Context,rows:List<QueuedChapter>,maxBytes:Int=8*1024*1024) {
         store(c).requireWritable()
         val now=android.os.SystemClock.elapsedRealtime()
@@ -133,6 +135,13 @@ internal object AbPersistentDownloads {
     }
     fun update(c:Context,id:String,transform:(QueuedChapter)->QueuedChapter)=synchronized(lock) {
         val before=entries(c);val after=before.map{if(it.key==id)transform(it) else it};if(after!=before)write(c,after)
+    }
+    val parallelChoices = 1..4
+    fun parallelLimit(c:Context) = main(c).getInt("download_parallel_chapters",3).coerceIn(parallelChoices)
+    fun setParallelLimit(c:Context,value:Int) {
+        require(value in parallelChoices)
+        main(c).edit().putInt("download_parallel_chapters",value).apply()
+        schedule(c)
     }
     fun paused(c:Context,book:String):Boolean=synchronized(lock){entries(c);prefs(c).getBoolean("paused:v2:"+ChapterIdentity.hash(book),prefs(c).getBoolean("paused:"+AbLibraryHousekeeping.bookKey(book),false))}
     fun pause(c:Context,book:String,value:Boolean) {
@@ -245,7 +254,7 @@ internal object AbPersistentDownloads {
             q.moveToFirst() &&
                 (q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))==DownloadManager.STATUS_FAILED &&
                     (q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)) in 400..599 ||
-                     q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)) in listOf(1004,1008)) ||
+                     q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)) in listOf(1004,1008,DownloadManager.ERROR_INSUFFICIENT_SPACE)) ||
                  q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))==DownloadManager.STATUS_SUCCESSFUL &&
                     AbDownloadedAudio.unchangedRejected(c,row.job)) &&
                 q.getString(q.getColumnIndexOrThrow(DownloadManager.COLUMN_URI))==row.src &&
@@ -332,7 +341,7 @@ internal object AbPersistentDownloads {
             }else missingSamples.remove(row.job)
             update(c,row.key){current->
                 if(current.job!=row.job||current.state !in listOf("active","verifying"))current else {
-                    abDownloadObservation(current,sample?.first,sample?.second ?: -1,sample?.third ?: -1,cursor!=null)
+                    abDownloadObservation(current,sample?.first,sample?.second ?: -1,sample?.third ?: -1,cursor!=null,reason)
                 }
             }
             if(sample?.first==DownloadManager.STATUS_SUCCESSFUL) {
@@ -354,7 +363,7 @@ internal object AbPersistentDownloads {
             val adjusted=entries(c).map{if(it.retryAt>now+300000)it.copy(retryAt=now+300000) else it}
             if(adjusted!=entries(c))write(c,adjusted)
         }
-        val available=(3-entries(c).count{it.state=="active"||it.state=="verifying"}).coerceAtLeast(0)
+        val available=(parallelLimit(c)-entries(c).count{it.state=="active"||it.state=="verifying"}).coerceAtLeast(0)
         val pending=entries(c).filter{it.state=="queued"&&!paused(c,it.book)&&it.retryAt<=System.currentTimeMillis()}.take(available)
         if(pending.isNotEmpty()) {
             // Explicit retry retains the old job until its own HTTP-failed partial can be cleaned on IO.

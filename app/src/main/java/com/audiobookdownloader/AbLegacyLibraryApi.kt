@@ -48,9 +48,9 @@ fun bookRefFor(
         val local=prefs.getString("book_local_edition_"+safeFileName(title),"").orEmpty()
         if(local.isNotBlank()&&ChapterIdentity.edition(title,local)==editionId)return BookRef(title,local,prefs.getString(bookCoverKey(title),"").orEmpty())
         val source=EditionMetadata.read(prefs,title,editionId).sourceUrl
-        if(source.isNotBlank())return BookRef(title,source,prefs.getString(bookCoverKey(title),"").orEmpty())
+        if(source.isNotBlank()&&ChapterIdentity.edition(title,source)==editionId)return BookRef(title,source,prefs.getString(bookCoverKey(title),"").orEmpty())
         val current=prefs.getString(bookUrlKey(title),"").orEmpty()
-        if(current.isNotBlank()&&ChapterIdentity.edition(title,current)!=editionId)return BookRef(title,"","")
+        if(current.isBlank()||ChapterIdentity.edition(title,current)!=editionId)return BookRef(title,"","",editionId)
     }
     return BookRef(
         title,
@@ -80,7 +80,7 @@ fun loadShelves(
 fun saveShelves(
     prefs: android.content.SharedPreferences,
     shelves: List<Shelf>
-) = LibraryCollections.saveShelves(prefs, shelves)
+) { LibraryCollections.saveShelves(prefs, shelves) }
 
 /*
  * Создаёт полку, если такой ещё нет. Возвращает false при пустом
