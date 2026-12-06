@@ -64,4 +64,52 @@ class DiscoveryHomeTest {
         compose.onNodeWithText("Обновить подборку").performClick()
         compose.onNodeWithText("Загружаем каталоги · 0/1").assertExists()
     }
+
+    @Test(timeout=45000) fun actualHomeBrowserParsesRegisteredSiteFixture(){
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            lateinit var activity:MainActivity
+            scenario.onActivity{activity=it}
+            val home="https://bookinfo.net/"
+            val address=home+"fiction/qa/fixture"
+            val html="""<html><body><main><article class="book-card"><h2><a href="$address">Контрольная книга каталога</a></h2></article></main></body></html>"""
+            runBlocking{
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main){
+                    var browser:android.webkit.WebView?=null
+                    var task:AbHomeTask?=null
+                    try{
+                        val report=kotlinx.coroutines.withTimeout(35000L){
+                            kotlinx.coroutines.suspendCancellableCoroutine<SiteSearchResult>{reply->
+                                fun deliver(result:SiteSearchResult){if(reply.isActive)reply.resumeWith(Result.success(result))}
+                                browser=abCreateBrowser(activity,{deliver(SiteSearchResult(emptyList(),it))}){
+                                    settings.javaScriptEnabled=true
+                                    task=AbHomeTask(this,home,{web,base->
+                                        web.loadDataWithBaseURL(base,html,"text/html","UTF-8",null)
+                                    }){deliver(it)}
+                                }
+                            }
+                        }
+                        assertTrue(report.error,report.error.isBlank())
+                        assertTrue(report.books.any{it.title=="Контрольная книга каталога"&&it.url==address})
+                        assertTrue(report.durationMs>0)
+                    }finally{task?.close();browser?.let{AbWebViews.release(it)}}
+                }
+            }
+        }
+    }
+
+    @Test fun discoveryDiagnosticExportsOnlyRegisteredSourcesAndTechnicalMetrics(){
+        val isolated=object:android.content.ContextWrapper(context){
+            override fun getApplicationContext():Context=this
+            override fun getSharedPreferences(name:String,mode:Int)=context.getSharedPreferences("qa-discovery-privacy-"+name,mode)
+        }
+        try{
+            AbDiscoveryDiagnostics.begin(isolated,listOf("Bookinfo","Книгоблуд"))
+            AbDiscoveryDiagnostics.record(isolated,"Bookinfo",SiteSearchResult(emptyList(),"HTTP 403 https://private.invalid/token",durationMs=321L))
+            val report=AbDiscoveryDiagnostics.report(isolated)
+            assertTrue(report.contains("Bookinfo: ACCESS; карточек=0; мс=321"))
+            assertTrue(report.contains("Книгоблуд: PENDING"))
+            assertFalse(report.contains("private.invalid"))
+            assertFalse(report.contains("token"))
+        }finally{isolated.getSharedPreferences("audiobook_diagnostics",0).edit().clear().commit()}
+    }
 }
