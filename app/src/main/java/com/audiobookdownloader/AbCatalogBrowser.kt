@@ -311,46 +311,73 @@ fun CycleBookBrowser(cycle: BookCycle, onProgress: (List<BookLink>, Boolean, Str
 }
 
 internal class AbHomeTask(web: WebView,private val home: String,
+    private val navigate:(WebView,String)->Unit={browser,address->browser.loadUrl(address)},
     private val result:(SiteSearchResult)->Unit):BookWebsiteTask(web) {
     private val job=kotlinx.coroutines.SupervisorJob()
     private val work=kotlinx.coroutines.CoroutineScope(Dispatchers.Main+job)
+    private val started=android.os.SystemClock.elapsedRealtime()
     private var finished=false
     private var attempts=0
+    private var generation=0
+    private var scheduled=false
+    private var parsing=false
     init {
         web.webViewClient=object:AbBookWebViewClient({finish(emptyList(),"Браузер каталога закрыт системой")}) {
-            override fun onPageFinished(view:WebView?,url:String?) {
-                if(active && !finished) handler.postDelayed({collect()},1600L)
+            override fun onPageStarted(view:WebView?,url:String?,favicon:android.graphics.Bitmap?) {
+                generation++;attempts=0;scheduled=false;parsing=false
             }
+            override fun onPageFinished(view:WebView?,url:String?) {schedule(1600L)}
+            override fun onPageCommitVisible(view:WebView?,url:String?) {schedule(2000L)}
             override fun onReceivedError(view:WebView?,request:android.webkit.WebResourceRequest?,
                 error:android.webkit.WebResourceError?) {
                 if(request?.isForMainFrame==true) finish(emptyList(),"Сайт недоступен")
+            }
+            override fun onReceivedHttpError(view:WebView?,request:android.webkit.WebResourceRequest?,
+                response:android.webkit.WebResourceResponse?) {
+                if(request?.isForMainFrame==true) finish(emptyList(),"Сайт вернул HTTP "+(response?.statusCode?:0))
             }
         }
         handler.postDelayed({finish(emptyList(),"Каталог не ответил")},25_000L)
         if(AbBookSources.isAzbyka(home)) AbAzbykaPages.load(web,home,work,{active&&!finished}) {
             finish(emptyList(),it)
-        } else web.loadUrl(home)
+        } else navigate(web,home)
     }
-    private fun collect() {
-        if(!active || finished) return
+    private fun schedule(delay:Long){
+        if(!active||finished||scheduled||parsing)return
+        scheduled=true
+        val token=generation
+        handler.postDelayed({
+            if(active&&!finished&&token==generation){scheduled=false;collect(token)}
+        },delay)
+    }
+    private fun collect(token:Int) {
+        if(!active||finished||token!=generation||parsing)return
         attempts++
-        web.evaluateJavascript(bookCatalogJs()) {raw ->
-            if(!active || finished) return@evaluateJavascript
-            val books=try {
-                val root=JSONObject(decodeJsString(raw))
-                parseBookLinks(root.optJSONArray("links") ?: JSONArray(),strict=false).take(24)
-            } catch(_:Exception) {emptyList<BookLink>()}
-            if(books.isNotEmpty()) finish(books,"")
-            else if(attempts>=5) finish(emptyList(),"В каталоге нет доступных карточек")
-            else handler.postDelayed({collect()},1200L)
-        }
+        parsing=true
+        try {
+            web.evaluateJavascript(bookCatalogJs()) {raw ->
+                if(!active||finished||token!=generation)return@evaluateJavascript
+                parsing=false
+                val root=try{JSONObject(decodeJsString(raw))}catch(_:Exception){null}
+                if(root?.optBoolean("blocked")==true){
+                    finish(emptyList(),"Сайт требует проверки соединения в браузере")
+                    return@evaluateJavascript
+                }
+                val books=try{
+                    parseBookLinks(root?.optJSONArray("links") ?: JSONArray(),strict=false).take(24)
+                }catch(_:Exception){emptyList<BookLink>()}
+                if(books.isNotEmpty())finish(books,"")
+                else if(attempts>=7)finish(emptyList(),if(root==null)"Сбой разбора страницы каталога" else "В каталоге нет доступных карточек")
+                else schedule(1500L)
+            }
+        }catch(_:RuntimeException){finish(emptyList(),"Сбой разбора страницы каталога")}
     }
     private fun finish(books:List<BookLink>,error:String) {
         if(!active || finished) return
         finished=true
         handler.removeCallbacksAndMessages(null)
         job.cancel()
-        result(SiteSearchResult(books,error))
+        result(SiteSearchResult(books,error,durationMs=android.os.SystemClock.elapsedRealtime()-started))
     }
     override fun close() {job.cancel();super.close()}
 }
