@@ -58,6 +58,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    val libtorrentVersion = "2.1.0-39"
+    implementation("org.libtorrent4j:libtorrent4j:$libtorrentVersion")
+    for (abi in listOf("arm", "arm64", "x86", "x86_64")) {
+        runtimeOnly("org.libtorrent4j:libtorrent4j-android-$abi:$libtorrentVersion")
+    }
     implementation("org.jsoup:jsoup:1.23.2")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     testImplementation("junit:junit:4.13.2")
