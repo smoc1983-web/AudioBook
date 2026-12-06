@@ -67,6 +67,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     var cachedCatalogue by remember { mutableStateOf<Map<String,SiteSearchResult>>(emptyMap()) }
     var crashReportRequest by remember {mutableStateOf(0)}
     var catalogueRequested by remember(automaticCatalogs) {mutableStateOf(automaticCatalogs)}
+    var catalogueAttempt by remember {mutableStateOf(0)}
     var catalogueReady by remember(browserGeneration) {mutableStateOf(false)}
     LaunchedEffect(foreground,browserGeneration,catalogueRequested) {
         catalogueReady=false
@@ -84,6 +85,9 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     val housekeepingContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
     val discoverySources=if(data.searchSource.isBlank())AbBookSources.enabled(prefs) else listOf(data.searchSource)
     val discoveryOrder=remember(discoverySources){AbSearchTiming.order(housekeepingContext,discoverySources)}
+    LaunchedEffect(housekeepingContext,discoverySources,catalogueRequested,catalogueAttempt) {
+        if(catalogueRequested)AbDiscoveryDiagnostics.begin(housekeepingContext,discoverySources)
+    }
     LaunchedEffect(housekeepingContext,discoverySources) {
         val saved=AbDiscoveryCache.read(housekeepingContext,discoverySources)
         // A delayed cache read cannot replace newly received live cards.
@@ -97,6 +101,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         data.onlineBook==null && data.results.isEmpty() && !data.searching && !data.cycleBrowsing) {
         key(browserGeneration,data.searchSource) {AbDiscoveryLoaders(catalogue,
             discoveryOrder) {site,result ->
+            AbDiscoveryDiagnostics.record(housekeepingContext,site,result)
             result.books.forEach {abRememberCatalog(prefs,it)}
             catalogue=catalogue+(site to result)
             if(result.books.isNotEmpty()&&result.error.isBlank()){
@@ -152,7 +157,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
                 when(shownPage) {
                     AppPage.SEARCH -> AbSearchScreen(data,actions,sync.books.value,prefs,theme,
                         onMenu={menuBook=it},catalogue=catalogue,catalogueRequested=catalogueRequested,
-                        onLoadCatalogue={catalogue=emptyMap();catalogueRequested=true},cachedCatalogue=cachedCatalogue)
+                        onLoadCatalogue={catalogue=emptyMap();catalogueAttempt++;catalogueRequested=true},cachedCatalogue=cachedCatalogue)
                     AppPage.LIBRARY -> AbLibraryScreen(data,actions,sync,prefs,theme,
                         onMenu={menuBook=it},onAccess={libraryAccess=true})
                     AppPage.COLLECTIONS -> AbCollectionsScreen(data,actions,sync.books.value,prefs,theme)
