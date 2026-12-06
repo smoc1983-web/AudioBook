@@ -203,6 +203,41 @@ class LibraryExperienceTest {
         prefs.edit().clear().commit()
     }
 
+    @Test fun preUpdateAcceptsUnknownDurationAndReportsInvalidCollectionWithoutDeletingCopy(){
+        val dir=temp("-backup-sentinel").apply{mkdirs()}
+        val fixture=object:android.content.ContextWrapper(context){
+            override fun getFilesDir()=dir
+            override fun getSharedPreferences(name:String,mode:Int)=context.getSharedPreferences(dir.name+name,mode)
+        }
+        val p=fixture.getSharedPreferences("audiobook_downloader",0)
+        val title="QA backup private title"
+        try{
+            p.edit().putInt("book_duration_"+safeFileName(title),-1)
+                .putInt("book_chapter_duration_qa",-1)
+                .putInt(bookProgressPositionKey(title),54321).commit()
+            assertTrue(LibraryCollections.saveShelves(p,listOf(Shelf("Полка",listOf(BookRef(title,"",""))))))
+            AutomaticProgressBackups.beforeInstall(fixture)
+            val snapshot=AutomaticProgressBackups.snapshots(fixture).single()
+            assertTrue(snapshot.valid)
+            assertEquals(-1,LibraryBackup.inspect(fixture,Uri.fromFile(snapshot.file)).values["book_duration_"+safeFileName(title)])
+            assertEquals("успешно",AutomaticProgressBackups.updateDiagnostic(fixture))
+            p.edit().putString(SHELVES_KEY,"[broken").commit()
+            val before=p.all
+            try{AutomaticProgressBackups.beforeInstall(fixture);fail("Invalid shelves accepted")}
+            catch(error:AutomaticProgressBackups.UpdateBackupFailure){
+                assertTrue(error.message.orEmpty().contains("коллекции"))
+                assertFalse(error.message.orEmpty().contains(title))
+            }
+            assertEquals("коллекции",AutomaticProgressBackups.updateDiagnostic(fixture))
+            assertEquals(before,p.all)
+            assertEquals(snapshot.file,AutomaticProgressBackups.snapshots(fixture).single().file)
+        }finally{
+            p.edit().clear().commit()
+            AutomaticProgressBackups.preferences(fixture).edit().clear().commit()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun preUpdateCopySurvivesCorruptCollectionAndRestoresWithoutScheduledBackups(){
         val title="Проверка обновления"
         val dir=temp("-snapshots").apply{mkdirs()}
