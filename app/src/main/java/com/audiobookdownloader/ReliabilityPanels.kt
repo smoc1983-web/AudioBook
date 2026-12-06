@@ -67,7 +67,7 @@ import java.util.Date
     if(last.isNotBlank()&&last!=message)Text(last,color=theme.muted,fontSize=12.sp)
     copies.take(12).forEach{copy->
         val label=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(copy.file.lastModified()))
-        Text(label+if(copy.valid)" · ${copy.values} записей" else " · повреждена; оригинал сохранён",color=if(copy.valid)theme.text else theme.error,fontSize=12.sp)
+        Text((if(copy.beforeUpdate)"Перед обновлением · " else "")+label+if(copy.valid)" · ${copy.values} записей" else " · повреждена; оригинал сохранён",color=if(copy.valid)theme.text else theme.error,fontSize=12.sp)
         if(copy.valid) {
             AbButton("Выбрать копию: $label",theme,enabled=!busy&&!working&&!selecting){onUse(Uri.fromFile(copy.file))}
             AbButton("Экспортировать: $label",theme,enabled=!busy&&!working&&!selecting){selectedName=copy.file.name;selecting=true

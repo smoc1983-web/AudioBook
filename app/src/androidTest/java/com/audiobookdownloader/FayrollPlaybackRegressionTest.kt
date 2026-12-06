@@ -59,9 +59,25 @@ class FayrollPlaybackRegressionTest {
                         assertFalse(abOpenedBookMatches(book,name,"Другой Автор"))
                         val title="QA "+expected
                         val tracks=files.mapIndexed{j,file->ServiceTrack("Глава "+(j+1),file.absolutePath,4000)}
+                        if(i==names.lastIndex)prefs.edit().remove(ListeningStatistics.BOOK+StableProgress.edition(prefs,title,tracks)).commit()
                         PlaybackService.play(context,title,"local",tracks,0)
                         await(title,0)
                         for(j in 1..2){PlaybackService.selectChapter(context,j);await(title,j)}
+                        if(i==names.lastIndex) {
+                            val key=ListeningStatistics.BOOK+StableProgress.edition(prefs,title,tracks)
+                            fun recorded()=org.json.JSONObject(prefs.getString(key,"{}") ?: "{}")
+                            PlaybackService.command(context,PlaybackService.ACTION_PAUSE)
+                            runBlocking{withTimeout(8000){while(PlaybackService.state.value.isPlaying)delay(50)}}
+                            val paused=recorded().getLong("ms")
+                            assertTrue(paused>0)
+                            Thread.sleep(1100)
+                            assertEquals(paused,recorded().getLong("ms"))
+                            PlaybackService.command(context,PlaybackService.ACTION_PLAY)
+                            runBlocking{withTimeout(12000){while(!recorded().optBoolean("finished"))delay(50)}}
+                            val total=recorded().getLong("ms")
+                            assertTrue(total>paused)
+                            println("LISTENING_QA paused_ms=$paused finished_ms=$total pause_delta_ms=0")
+                        }
                         println("FAYROLL_FIXTURE_PLAYBACK position="+(i+1)+" chapters=3 OK")
                     }
                 }finally{finishPlaybackFixture(context)}
