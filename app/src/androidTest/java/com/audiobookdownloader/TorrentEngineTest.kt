@@ -12,6 +12,8 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,7 +54,7 @@ class TorrentEngineTest {
         }
         emit(pieces.size().toString()+":")
         pieces.writeTo(out)
-        emit("ee")
+        emit("7:privatei1eee")
         return out.toByteArray()
     }
 
@@ -98,6 +100,40 @@ class TorrentEngineTest {
         Unit
     }
 
+    @Test fun queuedJobRechecksSavedPayloadAndPublishesOneEdition() = runBlocking {
+        val name = "resume-" + UUID.randomUUID()
+        val wave = wav().also { it[44] = 3 }
+        val bytes = metadata(name,wave,ByteArray(17000))
+        val hash = TorrentInfo(bytes).infoHash().toHex().lowercase()
+        val dir = TorrentJobs.folder(context,hash)
+        val saved = File(dir,"payload/$name/track.wav")
+        check(saved.parentFile!!.mkdirs())
+        saved.writeBytes(wave)
+        TorrentJobs.atomic(File(dir,"book.torrent"),bytes)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val wm = androidx.work.WorkManager.getInstance(context)
+        val screen = androidx.test.core.app.ActivityScenario.launch(TorrentActivity::class.java)
+        var published: File? = null
+        try {
+            TorrentJobs.add(context,name,magnet,"",null,false)
+            val job = TorrentJobs.read(dir)
+            val result = withTimeout(90000) {
+                wm.getWorkInfoByIdFlow(job.workId).filterNotNull().first { it.state.isFinished }
+            }
+            assertEquals(result.outputData.getString("status"),androidx.work.WorkInfo.State.SUCCEEDED,result.state)
+            val edition = result.outputData.getString("edition")
+            val book = SharedAudioStore.library(context).single { it.editionId == edition }
+            published = book.folder
+            assertArrayEquals(wave,book.files.single().readBytes())
+            assertFalse(File(dir,"payload").exists())
+            TorrentJobs.add(context,name,magnet,"",null,false)
+            assertEquals(job.workId,TorrentJobs.read(dir).workId)
+            TorrentJobs.remove(context,job)
+            assertTrue(book.files.single().isFile)
+        } finally { screen.close(); dir.deleteRecursively(); published?.deleteRecursively() }
+        Unit
+    }
+
     @Test fun mixedRutorListFiltersTextAndPreservesMagnetIdentity() {
         val hash = "a".repeat(40)
         fun row(id: Int, title: String) = "<tr class='gai'><td><a href='magnet:?xt=urn:btih:$hash'>M</a>" +
@@ -107,6 +143,7 @@ class TorrentEngineTest {
         assertEquals("2",books.single().torrentId)
         assertEquals("3",books.single().seeds)
         assertEquals(hash,TorrentEngine.magnetHash(books.single().magnet))
+        assertEquals("ff".repeat(20),TorrentEngine.magnetHash("magnet:?xt=urn:btih:"+"7".repeat(32)))
         assertTrue(runCatching { TorrentJobs.checkedPayload(context,File(context.filesDir,"unrelated.wav")) }.isFailure)
         assertTrue(runCatching { TorrentEngine.readMetadata(ByteArray(TorrentEngine.maxMetadata+1).inputStream()) }.isFailure)
     }

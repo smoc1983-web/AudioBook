@@ -71,13 +71,13 @@ class TorrentActivity: ComponentActivity() {
                 Text("Во время загрузки главы передаются другим участникам со скоростью до 64 КиБ/с. После загрузки раздача останавливается.",
                     style=MaterialTheme.typography.bodySmall)
                 Button(enabled=!busy,onClick={
-                    if (query.startsWith("magnet:",true)) add("",query.trim(),"",null)
+                    if (query.trim().startsWith("magnet:",true)) add("",query.trim(),"",null)
                     else action {
                         books = emptyList()
                         books = RutorCatalog.search(query)
                         message = if (books.isEmpty()) "Аудиокниги в этой выдаче не найдены" else "Найдено раздач: " + books.size
                     }
-                }) { Text(if(query.startsWith("magnet:",true)) "Скачать по magnet" else if(query.isBlank()) "Новые аудиокниги на Rutor" else "Найти на Rutor") }
+                }) { Text(if(query.trim().startsWith("magnet:",true)) "Скачать по magnet" else if(query.isBlank()) "Новые аудиокниги на Rutor" else "Найти на Rutor") }
                 TextButton(enabled=!busy,onClick={ picker.launch(arrayOf("*/*")) }) { Text("Открыть файл .torrent") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (message.isNotBlank()) Text(message)

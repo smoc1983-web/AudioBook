@@ -34,6 +34,15 @@ jobs:
         run: |
           GITHUB_RUN_NUMBER=104 gradle :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease -PaudiobookChannel=test --max-workers=2 --console=plain
           python3 scripts/check-android-lint.py app/build/reports/lint-results-release.xml
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apk, = Path("app/build/outputs/apk/release").glob("*.apk")
+          with ZipFile(apk) as bundle:
+              for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
+                  with bundle.open(f"lib/{abi}/libtorrent4j.so") as native:
+                      assert native.read(4) == b"\x7fELF", abi
+          PYTHON
       - name: Compare unsigned Test release sizes for the Activity refactor
         if: github.head_ref == 'refactor/bookinfo-scripts-20261125'
         run: |

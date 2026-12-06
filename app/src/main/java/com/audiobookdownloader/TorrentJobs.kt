@@ -65,6 +65,12 @@ internal object TorrentJobs {
                 val old = runCatching { read(dir) }.getOrNull()
                 val state = old?.let { wm.getWorkInfoById(it.workId).get()?.state }
                 if (state != null && !state.isFinished) return@withLock
+                val editionFile = File(dir,"edition")
+                if (editionFile.isFile) {
+                    val edition = editionFile.readText()
+                    if (SharedAudioStore.library(c).any { it.editionId == edition }) return@withLock
+                    check(editionFile.delete())
+                }
                 if (bytes != null) atomic(File(dir,"book.torrent"),bytes)
                 enqueue(c,dir,job)
             }

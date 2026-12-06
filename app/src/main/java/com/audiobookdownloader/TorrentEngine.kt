@@ -20,8 +20,23 @@ internal object TorrentEngine {
         val hashes = link.substringAfter('?').split('&').filter { it.startsWith("xt=", true) }
             .map { Uri.decode(it.substringAfter('=')).lowercase() }.filter { it.startsWith("urn:btih:") }
             .map { it.removePrefix("urn:btih:") }.distinct()
-        return hashes.singleOrNull()?.takeIf { hexHash.matches(it) }
-            ?: throw IllegalArgumentException("Нужна magnet-ссылка с хешем BTIH из 40 символов")
+        val hash = hashes.singleOrNull() ?: throw IllegalArgumentException("Нужна magnet-ссылка с одним хешем BTIH")
+        if (hexHash.matches(hash)) return hash
+        val alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+        require(hash.length == 32 && hash.all { it in alphabet }) { "Некорректный хеш BTIH" }
+        var bits = 0
+        var buffer = 0
+        val hex = "0123456789abcdef"
+        return buildString {
+            for (letter in hash) {
+                buffer = (buffer shl 5) or alphabet.indexOf(letter)
+                bits += 5
+                while (bits >= 4) {
+                    bits -= 4
+                    append(hex[(buffer ushr bits) and 15])
+                }
+            }
+        }
     }
 
     fun readMetadata(input: InputStream): ByteArray = input.use {
