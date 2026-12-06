@@ -165,6 +165,7 @@ internal object AbCrashReport {
         if(source.isNotBlank())text.append("\n=== Последняя проверка источника ===\n"+AbDiagnosticSections.summary(source,(AbBookSources.all+AbExtraSources.browserOnly.map{it.first}).toSet())+"\n")
         try {text.append(AbSearchDiagnostics.collect(context))}
         catch(_:Exception) {text.append("\nДанные диагностики поиска недоступны.\n")}
+        try{text.append(AbDiscoveryDiagnostics.report(context))}catch(_:Exception){}
         val checks=AbSourceTrace.readChecks(context)
         if(checks.isNotBlank())text.append("\n=== Последние проверки аудио по источникам ===\n"+checks+"\n")
         val search=AbSourceTrace.readSearch(context)
