@@ -20,6 +20,50 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clipToBounds
 
+/** Bounded diagnostics: source names, counts, elapsed time and a fixed status only. */
+internal object AbDiscoveryDiagnostics {
+    private fun prefs(context:android.content.Context)=context.applicationContext.getSharedPreferences("audiobook_diagnostics",0)
+    private const val KEY="discovery_home_results_v1"
+    @Synchronized fun begin(context:android.content.Context,sources:List<String>) {
+        val data=org.json.JSONObject()
+        sources.distinct().filter{it in AbBookSources.searchOrder}.forEach{
+            data.put(it,org.json.JSONObject().put("status","PENDING").put("count",0).put("ms",0))
+        }
+        prefs(context).edit().putString(KEY,data.toString()).putLong(KEY+"_at",System.currentTimeMillis()).apply()
+    }
+    @Synchronized fun record(context:android.content.Context,site:String,result:SiteSearchResult){
+        if(site !in AbBookSources.searchOrder)return
+        val p=prefs(context)
+        val data=try{org.json.JSONObject(p.getString(KEY,"{}").orEmpty())}catch(_:Exception){org.json.JSONObject()}
+        val status=when {
+            result.books.isNotEmpty()->"OK"
+            result.error.contains("нет доступных карточек")->"EMPTY"
+            result.error.contains("Браузер")->"BROWSER"
+            else->AbSearchDiagnosticReport.status(result.error,0)
+        }
+        data.put(site,org.json.JSONObject().put("status",status).put("count",result.books.size.coerceIn(0,24))
+            .put("ms",result.durationMs.coerceIn(0L,30000L)))
+        p.edit().putString(KEY,data.toString()).apply()
+    }
+    fun report(context:android.content.Context):String{
+        val p=prefs(context)
+        val data=try{org.json.JSONObject(p.getString(KEY,"{}").orEmpty())}catch(_:Exception){org.json.JSONObject()}
+        val allowed=setOf("PENDING","OK","EMPTY","BROWSER","ACCESS","RATE_LIMIT","TIMEOUT","SERVER","FORM","PARSE","PARTIAL","ERROR")
+        return buildString {
+            append("\n=== Загрузка подборки «На сайтах сейчас» ===\n")
+            val at=p.getLong(KEY+"_at",0L)
+            if(at>0)append("Начало: ").append(java.util.Date(at)).append('\n')
+            if(data.length()==0)append("Проверок пока нет.\n")
+            for(site in AbBookSources.searchOrder){
+                val row=data.optJSONObject(site)?:continue
+                append(site).append(": ").append(row.optString("status").takeIf{it in allowed}?:"ERROR")
+                    .append("; карточек=").append(row.optInt("count").coerceIn(0,24))
+                    .append("; мс=").append(row.optLong("ms").coerceIn(0L,30000L)).append('\n')
+            }
+        }
+    }
+}
+
 /** Home recommendations have their own cache keys; never confuse them with a search query. */
 internal object AbDiscoveryCache {
     private const val QUERY="home-catalogue-v1"
