@@ -89,6 +89,14 @@ class TorrentEngineTest {
             val imported = SharedAudioStore.import(context,listOf(input),name,SharedImportCancellation()) { _,_-> }
             val library = SharedAudioStore.library(context).single { it.editionId == imported.book.edition }
             published = library.folder
+            val exportRoot = File(context.cacheDir,"deletion-documents").apply { mkdirs() }
+            val tree = android.provider.DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+            val exported = File(exportRoot,SharedAudioRules.label(library.title))
+            try {
+                assertTrue(TorrentFileExport.copy(context,imported.book.edition,tree).isNotBlank())
+                assertArrayEquals(wave,exported.listFiles()!!.single().readBytes())
+                assertTrue(library.files.single().isFile)
+            } finally { exported.deleteRecursively() }
             val player = MediaPlayer()
             try {
                 player.setDataSource(File(library.folder,imported.book.files.single().name).absolutePath)
@@ -133,6 +141,33 @@ class TorrentEngineTest {
             assertTrue(book.files.single().isFile)
         } finally { screen.close(); dir.deleteRecursively(); published?.deleteRecursively() }
         Unit
+    }
+
+    @Test fun selectedFileDoesNotIncludeOtherAudioInSameTorrent() {
+        // Use the same bencoded fixture with a second audio extension and equal path length.
+        val raw = metadata("Book",wav(),ByteArray(17000)).toString(Charsets.ISO_8859_1)
+            .replace("note.pdf","note.wav").toByteArray(Charsets.ISO_8859_1)
+        val info = TorrentInfo(raw)
+        val payload = File(context.cacheDir,"two-audio-selection")
+        val first = setOf("Book/track.wav")
+        val second = setOf("Book/note.wav")
+        assertEquals(2,TorrentEngine.tracks(info,payload).size)
+        assertEquals(first,TorrentEngine.tracks(info,payload,first).map { it.path }.toSet())
+        assertEquals(second,TorrentEngine.tracks(info,payload,second).map { it.path }.toSet())
+        val hash = info.infoHash().toHex().lowercase()
+        assertNotEquals(TorrentJobs.selectionKey(hash,first),TorrentJobs.selectionKey(hash,second))
+    }
+
+    @Test fun selectionKeysAndExactAudioPathsAreStable() {
+        val info = TorrentInfo(metadata("Book",wav(),ByteArray(17000)))
+        val hash = info.infoHash().toHex().lowercase()
+        val chosen = setOf("Book/track.wav")
+        val key = TorrentJobs.selectionKey(hash,chosen)
+        assertNotEquals(hash,key)
+        assertEquals(key,TorrentJobs.selectionKey(hash,chosen))
+        assertEquals(chosen,TorrentEngine.tracks(info,File(context.cacheDir,"selection"),chosen).map { it.path }.toSet())
+        assertTrue(runCatching { TorrentEngine.tracks(info,File(context.cacheDir,"selection"),setOf("Book/note.pdf")) }.isFailure)
+        assertTrue(runCatching { TorrentJobs.selectionKey(hash,setOf("../track.wav")) }.isFailure)
     }
 
     @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {

@@ -10,7 +10,7 @@ import java.net.URL
 
 internal data class RutorBook(val name: String, val magnet: String, val torrentId: String, val size: String, val seeds: String)
 
-internal data class TorrentEntry(val path: String, val bytes: Long)
+internal data class TorrentEntry(val path: String, val bytes: Long, val audio: Boolean = TorrentEngine.isAudio(path))
 
 internal object RutorCatalog {
     suspend fun files(book: RutorBook): List<TorrentEntry> = withContext(Dispatchers.IO) {
@@ -29,7 +29,10 @@ internal object RutorCatalog {
             if (storage.fileFlags(index).and_(org.libtorrent4j.FileStorage.FLAG_PAD_FILE).non_zero()) return@mapNotNull null
             val path = storage.filePath(index)
             require(path.length in 1..2048 && path.none { it.isISOControl() }) { "Некорректное имя файла" }
-            TorrentEntry(path,storage.fileSize(index))
+            val flags = storage.fileFlags(index)
+            TorrentEntry(path,storage.fileSize(index),TorrentEngine.isAudio(path) &&
+                !flags.and_(org.libtorrent4j.FileStorage.FLAG_EXECUTABLE).non_zero() &&
+                !flags.and_(org.libtorrent4j.FileStorage.FLAG_SYMLINK).non_zero())
         }
     }
 

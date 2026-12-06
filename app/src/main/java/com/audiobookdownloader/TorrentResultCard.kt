@@ -44,7 +44,8 @@ internal fun rememberTorrentContents(book: RutorBook?, attempt: Int,
 
 @Composable
 internal fun TorrentResultCard(book: RutorBook, expanded: Boolean, contents: TorrentContents, theme: AbTheme,
-    enabled: Boolean, toggle: () -> Unit, retry: () -> Unit, download: () -> Unit) {
+    enabled: Boolean, toggle: () -> Unit, retry: () -> Unit, download: () -> Unit,
+    downloadSelection: (String, Set<String>) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().abGlass(theme,18,selected=expanded).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -65,13 +66,58 @@ internal fun TorrentResultCard(book: RutorBook, expanded: Boolean, contents: Tor
             }
             is TorrentContents.Ready -> {
                 Text("Файлов в раздаче: " + contents.files.size,color=theme.text,fontWeight=FontWeight.SemiBold)
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max=300.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    items(contents.files) { file ->
-                        Text(file.path + " · " + Formatter.formatFileSize(context,file.bytes),color=theme.text,fontSize=14.sp)
-                    }
-                }
+                TorrentFolderBrowser(contents.files,theme,enabled,downloadSelection)
             }
         }
         AbButton("Скачать аудио",theme,enabled=enabled,onClick=download)
+    }
+}
+
+
+// Browse one folder at a time; selection always uses the exact validated paths in the metadata.
+@Composable
+private fun TorrentFolderBrowser(files: List<TorrentEntry>, theme: AbTheme, enabled: Boolean,
+    download: (String, Set<String>) -> Unit) {
+    val context = LocalContext.current
+    var folder by remember(files) { mutableStateOf("") }
+    val prefix = if(folder.isEmpty()) "" else folder + "/"
+    val children = remember(files,folder) { files.filter { it.path.startsWith(prefix) } }
+    val groups = remember(children,prefix) {
+        children.filter { '/' in it.path.removePrefix(prefix) }
+            .groupBy { it.path.removePrefix(prefix).substringBefore('/') }.toSortedMap()
+    }
+    val direct = remember(children,prefix) { children.filter { '/' !in it.path.removePrefix(prefix) } }
+    fun paths(entries: List<TorrentEntry>) = entries.filter { it.audio }.map { it.path }.toSet()
+    if(folder.isNotEmpty()) {
+        AbButton("На папку выше",theme) { folder = folder.substringBeforeLast('/',"") }
+        Text(folder,color=theme.muted,fontSize=12.sp)
+        val selection = paths(children)
+        AbButton("Скачать папку",theme,enabled=enabled && selection.isNotEmpty()) {
+            download(folder.substringAfterLast('/'),selection)
+        }
+    }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max=360.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        items(groups.entries.toList(),key={ "d:" + it.key }) { (name,entries) ->
+            Column(Modifier.fillMaxWidth().abGlass(theme,12).padding(8.dp)) {
+                Row(Modifier.fillMaxWidth().clickable(role=Role.Button) { folder = prefix + name }.heightIn(min=44.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Text("Папка: " + name,color=theme.text,modifier=Modifier.weight(1f))
+                    Text(Formatter.formatFileSize(context,entries.sumOf { it.bytes }),color=theme.muted,fontSize=12.sp)
+                }
+                val selection = paths(entries)
+                AbButton("Скачать папку: " + name,theme,enabled=enabled && selection.isNotEmpty()) {
+                    download(name,selection)
+                }
+            }
+        }
+        items(direct,key={ "f:" + it.path }) { file ->
+            Column(Modifier.fillMaxWidth().padding(4.dp)) {
+                val name = file.path.substringAfterLast('/')
+                Text(name + " · " + Formatter.formatFileSize(context,file.bytes),color=theme.text,fontSize=14.sp)
+                if(file.audio) AbButton("Скачать файл: " + name,theme,enabled=enabled) {
+                    download(name.substringBeforeLast('.'),setOf(file.path))
+                } else Text("Не аудиофайл",color=theme.muted,fontSize=12.sp)
+            }
+        }
     }
 }
