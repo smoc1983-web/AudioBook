@@ -61,7 +61,7 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
             if(state.error.isNotBlank())Text(state.error,color=theme.error,fontSize=12.sp,maxLines=2)
             AbPlayerProgress(state,data.durations,prefs,theme)
             AbPlayerTransport(state,prefs,theme)
-            AbPlayerTools(state,prefs.getString(AbListeningFeatures.TOOLS,null),theme,panel,{panel=it},onSettings)
+            AbPlayerTools(state,AbListeningFeatures.storedTools(prefs),theme,panel,{panel=it},onSettings)
         }
     }
 
@@ -193,7 +193,7 @@ private fun AbPlayerTools(state:ServicePlaybackState,raw:String?,theme:AbTheme,
 
 @Composable
 internal fun AbPlayerToolSettings(prefs:android.content.SharedPreferences,theme:AbTheme) {
-    var tools by remember(prefs){mutableStateOf(AbListeningFeatures.parseTools(prefs.getString(AbListeningFeatures.TOOLS,null)))}
+    var tools by remember(prefs){mutableStateOf(AbListeningFeatures.parseTools(AbListeningFeatures.storedTools(prefs)))}
     var elapsed by remember(prefs){mutableStateOf(prefs.getBoolean(AbListeningFeatures.ELAPSED,true))}
     fun apply(value:List<AbListeningFeatures.Entry>) {
         tools=value

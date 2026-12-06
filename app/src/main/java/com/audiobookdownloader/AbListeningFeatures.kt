@@ -17,6 +17,9 @@ internal object AbListeningFeatures {
 
     fun defaults() = Tool.entries.map { Entry(it) }
 
+    fun storedTools(prefs: SharedPreferences): String? =
+        try { prefs.getString(TOOLS,null) } catch (_: ClassCastException) { null }
+
     fun parseTools(raw: String?): List<Entry> {
         if (raw.isNullOrBlank()) return defaults()
         val restored = raw.split(',').mapNotNull { token ->

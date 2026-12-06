@@ -13,6 +13,48 @@ class NovaListeningFeaturesTest {
     @get:Rule val compose=createComposeRule()
     private val prefs=ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("nova-listening-test",0)
 
+    @Test fun customizedToolsSurviveMandatoryBackupAndRestore() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val name = "tool-backup-" + java.util.UUID.randomUUID()
+        val root = java.io.File(app.cacheDir,name).apply { mkdirs() }
+        val c = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir() = root
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(key: String, mode: Int) = app.getSharedPreferences(name + key,mode)
+        }
+        val settings = c.getSharedPreferences("audiobook_downloader",0)
+        val layout = "BOOKMARKS,-CHAPTERS,QUEUE,TIMER,SPEED"
+        val file = java.io.File(root,"manual.zip")
+        val uri = android.net.Uri.fromFile(file)
+        try {
+            settings.edit().putString(AbListeningFeatures.TOOLS,layout).putInt("book_progress_position_Test",4321).commit()
+            AutomaticProgressBackups.beforeInstall(c)
+            val snapshot = AutomaticProgressBackups.snapshots(c).single { it.beforeUpdate }
+            assertTrue(snapshot.valid)
+            assertEquals(layout,LibraryBackup.inspect(c,android.net.Uri.fromFile(snapshot.file)).values[AbListeningFeatures.TOOLS])
+            LibraryBackup.export(c,uri,emptyList(),false) {}
+            val preview = LibraryBackup.inspect(c,uri)
+            settings.edit().remove(AbListeningFeatures.TOOLS).commit()
+            LibraryBackup.restore(c,uri,null,preview) {}
+            assertEquals(layout,AbListeningFeatures.storedTools(settings))
+            assertEquals(4321,settings.getInt("book_progress_position_Test",0))
+
+            val manifest = LibraryBackup.manifest(c,emptyList(),false)
+            val tool = manifest.getJSONObject("values").getJSONObject(AbListeningFeatures.TOOLS)
+            tool.put("type","boolean").put("value",false)
+            java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("audiobook.json"))
+                zip.write(manifest.toString().encodeToByteArray()); zip.closeEntry()
+            }
+            LibraryBackup.restore(c,uri,null,LibraryBackup.inspect(c,uri)) {}
+            assertEquals(AbListeningFeatures.defaults(),AbListeningFeatures.parseTools(AbListeningFeatures.storedTools(settings)))
+        } finally {
+            settings.edit().clear().commit()
+            AutomaticProgressBackups.preferences(c).edit().clear().commit()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun panelPersistsVisibilityOrderAndRestore() {
         prefs.edit().clear().commit()
         try {

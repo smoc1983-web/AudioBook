@@ -29,9 +29,9 @@ internal object LibraryBackup {
         key.startsWith("book_") -> "сведения о книгах"
         else -> "настройки"
     }
-    private val strings=setOf(FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY,"listening_history",EQ_GLOBAL_KEY,"search_source")
+    private val strings=setOf(AbListeningFeatures.TOOLS,FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY,"listening_history",EQ_GLOBAL_KEY,"search_source")
     private val ints=setOf("download_parallel_chapters","glass_theme","rewind_after_pause_sec","sleep_sched_from","sleep_sched_to","sleep_sched_minutes","last_sleep_seconds","sleep_fade_seconds","experience_seek_short","experience_seek_long")
-    private val flags=setOf(AbListeningFeatures.LIBRARY_FILTERS,AbListeningFeatures.ELAPSED,AbListeningFeatures.CHAPTER_REMAINING,AbListeningFeatures.BOOK_REMAINING,AbListeningFeatures.TOOLS,"speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
+    private val flags=setOf(AbListeningFeatures.LIBRARY_FILTERS,AbListeningFeatures.ELAPSED,AbListeningFeatures.CHAPTER_REMAINING,AbListeningFeatures.BOOK_REMAINING,"speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
     private val floats=setOf("playback_speed","appearance_dim","appearance_card_opacity","appearance_text_scale")
     private fun type(key:String):String?=when {
         key=="search_enabled_sources"->"stringSet"
@@ -48,7 +48,12 @@ internal object LibraryBackup {
         val values=JSONObject()
         for((key,value) in c.getSharedPreferences("audiobook_downloader",0).all) {
             val t=type(key)?:continue
-            if(value!=null)values.put(key,JSONObject().put("type",t).put("value",if(value is Set<*>)JSONArray(value.toList()) else value))
+            val stored = when {
+                key == AbListeningFeatures.TOOLS && value is Boolean -> AbListeningFeatures.encodeTools(AbListeningFeatures.defaults())
+                value is Set<*> -> JSONArray(value.toList())
+                else -> value
+            }
+            if(stored!=null)values.put(key,JSONObject().put("type",t).put("value",stored))
         }
         val files=JSONArray();val seen=mutableSetOf<String>();val queue=if(audio)AbPersistentDownloads.entries(c).associateBy{it.key} else emptyMap()
         if(audio)for(book in books)for(file in book.files) {
@@ -109,7 +114,17 @@ internal object LibraryBackup {
         for(key in obj.keys()) {
             val expected=type(key)?:continue
             try {
-            val row=obj.getJSONObject(key);require(row.getString("type")==expected)
+            val row=obj.getJSONObject(key)
+            val storedType=row.getString("type")
+            // Releases through 4.2.140 labelled this one text preference as boolean.
+            if(key==AbListeningFeatures.TOOLS && storedType=="boolean") {
+                val legacy=row.get("value")
+                require(legacy is Boolean || legacy is String && legacy.length<=1024*1024)
+                values[key]=if(legacy is String && legacy.lowercase() !in setOf("true","false")) legacy
+                    else AbListeningFeatures.encodeTools(AbListeningFeatures.defaults())
+                continue
+            }
+            require(storedType==expected)
             val value:Any=when(expected) {
                 "stringSet"->row.getJSONArray("value").let{a->
                     require(a.length()<=100)
