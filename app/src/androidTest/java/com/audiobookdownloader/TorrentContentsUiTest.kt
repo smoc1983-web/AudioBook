@@ -43,7 +43,7 @@ class TorrentContentsUiTest {
         compose.onNodeWithText("Скачать папку: Книга").performClick()
         compose.runOnIdle { assertEquals(setOf("Книга/01.mp3"),selection) }
         compose.onNodeWithText("Папка: Книга").performClick()
-        compose.onNodeWithText("01.mp3",substring=true).assertExists()
+        compose.onNodeWithText("01.mp3 · ",substring=true).assertExists()
         compose.onNodeWithText("обложка.jpg",substring=true).assertExists()
         compose.onNodeWithText("Скачать файл: 01.mp3").performClick()
         compose.runOnIdle { assertEquals(setOf("Книга/01.mp3"),selection) }
