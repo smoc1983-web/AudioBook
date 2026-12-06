@@ -18,7 +18,9 @@ internal data class TorrentJob(val hash: String, val title: String, val magnet: 
 
 internal object TorrentJobs {
     private val hashFormat = Regex("[0-9a-f]{40}")
-    private fun root(c: Context) = File(c.noBackupFilesDir,"bittorrent")
+    private fun root(c: Context) = File(c.noBackupFilesDir.canonicalFile,"bittorrent").also {
+        require(it.canonicalFile == it)
+    }
     private val edits = Mutex()
     // A worker finishing cancellation and its successor must never write the same payload concurrently.
     private val locks = Array(16) { Mutex() }

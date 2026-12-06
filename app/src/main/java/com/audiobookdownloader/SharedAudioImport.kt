@@ -203,7 +203,8 @@ internal object SharedAudioStore {
     }
     suspend fun import(c:Context,inputs:List<SharedAudioInput>,requested:String,cancel:SharedImportCancellation,progress:(Int,Long)->Unit):SharedImportResult {
         require(inputs.isNotEmpty()&&inputs.size<=SharedAudioRules.MAX_FILES&&requested.isNotBlank())
-        check(operation.tryLock()){"Другой импорт ещё выполняется. Дождитесь завершения."}
+        if(inputs.all { it.torrentFile != null }) operation.lock()
+        else check(operation.tryLock()){"Другой импорт ещё выполняется. Дождитесь завершения."}
         var stage:File?=null
         try {return withContext(Dispatchers.IO) {
             val job=currentCoroutineContext()[Job];val ensure={job?.ensureActive();cancel.check()}

@@ -21,6 +21,7 @@ import org.libtorrent4j.*
 import org.libtorrent4j.swig.settings_pack
 
 @RunWith(AndroidJUnit4::class)
+@androidx.test.filters.SdkSuppress(minSdkVersion=28)
 class TorrentEngineTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private fun localSettings(): SettingsPack = TorrentEngine.settings().listenInterfaces("127.0.0.1:0").apply {
