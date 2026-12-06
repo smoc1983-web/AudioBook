@@ -4,6 +4,12 @@
 
 Это **техническая история решений и разработки**, не дословный автоматический экспорт всей переписки ChatGPT. Репозиторий публичный: личную переписку и секреты здесь не хранить. Сведения о статусе перепроверять через GitHub.
 
+## 2026-12-06 — QA ARM64: аварийное завершение теста воспроизведения
+
+1. [QA 47680480674](https://github.com/smoc1983-web/AudioBook/actions/runs/47680480674) на e93fd616: checks success, emulator failure. 123 проверки начаты, один отказ в FayrollPlaybackRegressionTest.all21OfficialPositionsPassIdentityAndPlayEveryFixtureChapter; instrumentation сообщает Process crashed, в логе присутствуют bad color buffer handle и ошибка подключения к Emulator console. Причина завершения приложения не установлена, считать это доказанным дефектом эмулятора нельзя. Остальные группы (включая 8 BitTorrent) без отказов.
+2. Коммит 491a7ee538eaeaea785bc0885ac67e6d639c5bb7 в qa/signed-arm64-20261206 (PR #66) сохраняет crash buffer и диагностические строки AndroidRuntime/DEBUG/libc/ActivityManager до очистки следующей группой. Тест воспроизведения не отключён, продуктовый код не менялся. Повторный QA [47682755062](https://github.com/smoc1983-web/AudioBook/actions/runs/47682755062) — in_progress.
+3. До успешного QA и подписанного выпуска ARM64-кандидат не публиковать. Основной код не изменён, актуальный опубликованный Test — 4.2.142.
+
 ## 2026-12-06 — Test 4.2.142 опубликован, подготовка подписанного ARM64
 
 1. [Подписанный Test выпуск 47678645144](https://github.com/smoc1983-web/AudioBook/actions/runs/47678645144) завершился success на 6e761ce04e93a7b6c6775708b8b774414dc1ef4f. [Test 4.2.142](https://github.com/smoc1983-web/AudioBook/releases/tag/test-v100142) опубликован, Audiobook-Test.apk 79 115 547 Б. VPN, дерево папок, выбор аудиофайлов, SAF экспорт доступны; ручная проверка владельцем этих функций ещё не подтверждена.
