@@ -15,6 +15,20 @@ internal data class BackupPreview(val values:Map<String,Any>,val chapters:Int,va
 /** Explicit allowlist: access tokens, Android jobs, signing data and URI grants never enter a backup. */
 internal object LibraryBackup {
     private const val MAX_MANIFEST=4*1024*1024
+    /** Only fixed categories are exported: preference keys can contain book names. */
+    internal class ValidationFailure(val section:String,cause:Throwable?=null):
+        IllegalArgumentException("Некорректные данные резервной копии: "+section,cause)
+    private fun section(key:String)=when {
+        key==SHELVES_KEY -> "коллекции"
+        key==FAVORITES_KEY -> "избранное"
+        key==QUEUE_KEY -> "очередь книг"
+        key.startsWith("bookmarks_") -> "закладки"
+        key.startsWith("book_progress_") -> "позиции"
+        key.startsWith("book_identity_v3_")||key.startsWith(BookMetadata.PREFIX) -> "метаданные изданий"
+        key.startsWith(ListeningStatistics.BOOK)||key.startsWith(ListeningStatistics.DAY) -> "статистика"
+        key.startsWith("book_") -> "сведения о книгах"
+        else -> "настройки"
+    }
     private val strings=setOf(FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY,"listening_history",EQ_GLOBAL_KEY,"search_source")
     private val ints=setOf("download_parallel_chapters","glass_theme","rewind_after_pause_sec","sleep_sched_from","sleep_sched_to","sleep_sched_minutes","last_sleep_seconds","sleep_fade_seconds","experience_seek_short","experience_seek_long")
     private val flags=setOf(AbListeningFeatures.LIBRARY_FILTERS,AbListeningFeatures.ELAPSED,AbListeningFeatures.CHAPTER_REMAINING,AbListeningFeatures.BOOK_REMAINING,AbListeningFeatures.TOOLS,"speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
@@ -67,7 +81,9 @@ internal object LibraryBackup {
         val metadata=manifest(c,books,audio,check)
         val expected=metadata.getJSONArray("files").let{a->(0 until a.length()).associate{a.getJSONObject(it).getString("name") to a.getJSONObject(it).getLong("size")}}
         val expectedHashes=metadata.getJSONArray("files").let{a->(0 until a.length()).associate{a.getJSONObject(it).getString("name") to a.getJSONObject(it).getString("sha256")}}
-        val bytes=metadata.toString().toByteArray(Charsets.UTF_8);require(bytes.size<=MAX_MANIFEST);parse(bytes)
+        val bytes=metadata.toString().toByteArray(Charsets.UTF_8)
+        if(bytes.size>MAX_MANIFEST)throw ValidationFailure("превышен размер копии")
+        parse(bytes)
         c.contentResolver.openOutputStream(uri,"wt")?.use {raw->ZipOutputStream(raw).use {zip->
             zip.putNextEntry(ZipEntry("audiobook.json"));zip.write(bytes);zip.closeEntry()
             if(audio)for(book in books)for(file in book.files) {
@@ -88,9 +104,12 @@ internal object LibraryBackup {
     private fun parse(bytes:ByteArray):BackupPreview {
         val root=JSONObject(bytes.toString(Charsets.UTF_8))
         require(root.getString("format")=="AudiobookBackup"&&root.getInt("schema")==1){"Неподдерживаемая резервная копия"}
-        val values=linkedMapOf<String,Any>();val obj=root.getJSONObject("values");require(obj.length()<=20000)
+        val values=linkedMapOf<String,Any>();val obj=root.getJSONObject("values")
+        if(obj.length()>20000)throw ValidationFailure("превышено число записей")
         for(key in obj.keys()) {
-            val expected=type(key)?:continue;val row=obj.getJSONObject(key);require(row.getString("type")==expected){"Неверный тип настройки: $key"}
+            val expected=type(key)?:continue
+            try {
+            val row=obj.getJSONObject(key);require(row.getString("type")==expected)
             val value:Any=when(expected) {
                 "stringSet"->row.getJSONArray("value").let{a->
                     require(a.length()<=100)
@@ -116,14 +135,20 @@ internal object LibraryBackup {
                     }
                 }
                 "long"->row.getLong("value").also{require(it>=0)}
-                "int"->row.getInt("value").also{require(it>=0);if(key=="glass_theme")require(it in 1..10)}
+                "int"->row.getInt("value").also{
+                    // MediaPlayer.getDuration() returns -1 for an unknown duration.
+                    // Preserve that sentinel for duration fields only, never for a position.
+                    require(it>=0 || it==-1&&(key.startsWith("book_duration_")||key.startsWith("book_chapter_duration_")))
+                    if(key=="glass_theme")require(it in 1..10)
+                }
                 "boolean"->row.getBoolean("value")
                 "float"->row.getDouble("value").toFloat().also{require(it.isFinite()&&it in -1f..10f)}
                 else->error("Неверный тип")
             }
             values[key]=value
+            }catch(e:Exception){throw ValidationFailure(section(key),e)}
         }
-        require(AutomaticProgressBackups.validMetadata(values)){"Повреждены сведения об издании или позиция главы"}
+        if(!AutomaticProgressBackups.validMetadata(values))throw ValidationFailure("метаданные изданий или позиции")
         val chapters=root.optInt("chapters");require(chapters in 0..30000)
         val files=root.getJSONArray("files");require(files.length()==chapters)
         val expected=linkedMapOf<String,Long>();val hashes=linkedMapOf<String,String>()
