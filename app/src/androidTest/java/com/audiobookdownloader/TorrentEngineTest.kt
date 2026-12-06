@@ -135,6 +135,18 @@ class TorrentEngineTest {
         Unit
     }
 
+    @Test fun selectionKeysAndExactAudioPathsAreStable() {
+        val info = TorrentInfo(metadata("Book",wav(),ByteArray(17000)))
+        val hash = info.infoHash().toHex().lowercase()
+        val chosen = setOf("Book/track.wav")
+        val key = TorrentJobs.selectionKey(hash,chosen)
+        assertNotEquals(hash,key)
+        assertEquals(key,TorrentJobs.selectionKey(hash,chosen))
+        assertEquals(chosen,TorrentEngine.tracks(info,File(context.cacheDir,"selection"),chosen).map { it.path }.toSet())
+        assertTrue(runCatching { TorrentEngine.tracks(info,File(context.cacheDir,"selection"),setOf("Book/note.pdf")) }.isFailure)
+        assertTrue(runCatching { TorrentJobs.selectionKey(hash,setOf("../track.wav")) }.isFailure)
+    }
+
     @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {
         val raw = metadata("Book",wav(),ByteArray(17000))
         val hash = TorrentInfo(raw).infoHash().toHex()

@@ -39,7 +39,7 @@ class TorrentWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,par
         try {
             TorrentJobs.lock(hash).withLock {
                 val job = TorrentJobs.read(dir)
-                if (job.workId != id) return@withLock Result.failure()
+                if (job.key != hash || job.workId != id) return@withLock Result.failure()
                 var lastNote = ""
                 suspend fun report(message: String) {
                     if (message == lastNote) return
@@ -52,7 +52,7 @@ class TorrentWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,par
                 val payload = File(dir,"payload")
                 if (!meta.isFile) {
                     val direct = if (job.number.isEmpty()) null else runCatching {
-                        RutorCatalog.metadata(job.number).takeIf { TorrentInfo(it).infoHash().toHex().equals(hash,true) }
+                        RutorCatalog.metadata(job.number).takeIf { TorrentInfo(it).infoHash().toHex().equals(job.hash,true) }
                     }.getOrNull()
                     currentCoroutineContext().ensureActive()
                     val temp = File(dir,"metadata").apply { check(isDirectory || mkdir()) }
@@ -60,8 +60,8 @@ class TorrentWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,par
                     TorrentJobs.atomic(meta,bytes)
                 }
                 val info = TorrentInfo(meta)
-                require(info.infoHash().toHex().equals(hash,true)) { "Хеш раздачи изменился" }
-                val audio = TorrentEngine.tracks(info,payload)
+                require(info.infoHash().toHex().equals(job.hash,true)) { "Хеш раздачи изменился" }
+                val audio = TorrentEngine.tracks(info,payload,job.selected)
                 TorrentEngine.download(info,payload,audio) { done,total,peers ->
                     report("Загружено ${100*done/total}% · участников $peers")
                 }

@@ -52,7 +52,9 @@ internal object TorrentEngine {
     }
 
     data class Track(val index: Int, val path: String, val size: Long)
-    fun tracks(info: TorrentInfo, payload: File): List<Track> {
+    fun isAudio(path: String) = path.substringAfterLast('.', "").lowercase() in extensions
+
+    fun tracks(info: TorrentInfo, payload: File, selected: Set<String>? = null): List<Track> {
         require(info.isValid && info.numFiles() in 1..8192) { "Некорректный список файлов раздачи" }
         val storage = info.files()
         val seen = HashSet<String>()
@@ -67,11 +69,12 @@ internal object TorrentEngine {
                 "Недопустимый путь в раздаче"
             }
             if (flags.and_(FileStorage.FLAG_PAD_FILE).non_zero() || flags.and_(FileStorage.FLAG_EXECUTABLE).non_zero()) continue
-            if (path.substringAfterLast('.', "").lowercase() !in extensions) continue
+            if (!isAudio(path) || selected != null && path !in selected) continue
             val size = storage.fileSize(i)
             require(size in 1..SharedAudioRules.MAX_FILE) { "Размер аудиофайла вне диапазона 1 байт – 2 ГиБ" }
             audio.add(Track(i,path,size))
         }
+        require(selected == null || audio.map { it.path }.toSet() == selected) { "Выбранные аудиофайлы отсутствуют в раздаче" }
         require(audio.isNotEmpty()) { "В раздаче нет поддерживаемых аудиофайлов" }
         require(audio.size <= SharedAudioRules.MAX_FILES && audio.sumOf { it.size } <= SharedAudioRules.MAX_BOOK) {
             "Для одной книги поддерживаются до 128 аудиофайлов общим размером до 8 ГиБ"

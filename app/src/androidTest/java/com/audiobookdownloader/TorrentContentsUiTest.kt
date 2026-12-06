@@ -20,6 +20,7 @@ class TorrentContentsUiTest {
         val response = CompletableDeferred<List<TorrentEntry>>()
         var calls = 0
         var downloads = 0
+        var selection = emptySet<String>()
         compose.setContent {
             var expanded by remember { mutableStateOf(false) }
             var tryNumber by remember { mutableIntStateOf(0) }
@@ -29,7 +30,7 @@ class TorrentContentsUiTest {
                 response.await()
             }
             TorrentResultCard(book,expanded,contents,abTheme(10),true,
-                { expanded = !expanded },{ tryNumber++ },{ downloads++ })
+                { expanded = !expanded },{ tryNumber++ },{ downloads++ },{ _, paths -> selection = paths })
         }
         compose.runOnIdle { assertEquals(0,calls) }
         compose.onNodeWithText(book.name).performClick()
@@ -38,10 +39,16 @@ class TorrentContentsUiTest {
         compose.onNodeWithText("Получение списка файлов…").assertExists()
         response.complete(listOf(TorrentEntry("Книга/01.mp3",1024),TorrentEntry("Книга/обложка.jpg",256)))
         compose.onNodeWithText("Файлов в раздаче: 2").assertExists()
-        compose.onNodeWithText("Книга/01.mp3",substring=true).assertExists()
-        compose.onNodeWithText("Книга/обложка.jpg",substring=true).assertExists()
+        compose.onNodeWithText("Папка: Книга").assertExists()
+        compose.onNodeWithText("Скачать папку: Книга").performClick()
+        compose.runOnIdle { assertEquals(setOf("Книга/01.mp3"),selection) }
+        compose.onNodeWithText("Папка: Книга").performClick()
+        compose.onNodeWithText("01.mp3",substring=true).assertExists()
+        compose.onNodeWithText("обложка.jpg",substring=true).assertExists()
+        compose.onNodeWithText("Скачать файл: 01.mp3").performClick()
+        compose.runOnIdle { assertEquals(setOf("Книга/01.mp3"),selection) }
         compose.onNodeWithText(book.name).performClick()
-        compose.onNodeWithText("Книга/01.mp3",substring=true).assertDoesNotExist()
+        compose.onNodeWithText("Скачать файл: 01.mp3").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0,downloads); assertEquals(2,calls) }
         compose.onNodeWithText("Скачать аудио").performClick()
         compose.runOnIdle { assertEquals(1,downloads) }
@@ -59,7 +66,7 @@ class TorrentAppearanceTest {
             prefs.edit().putInt("glass_theme",10).remove("custom_background_uri").remove("appearance_dim").commit()
             compose.activityRule.scenario.recreate()
             compose.onNodeWithText("Rutor · BitTorrent").assertIsDisplayed()
-            compose.onNodeWithText("Внимание: поиск и скачивание с Rutor — только через Wi-Fi.").assertIsDisplayed()
+            compose.onNodeWithText("Внимание: скачивание с Rutor работает только через VPN.").assertIsDisplayed()
             val pixels = compose.onRoot().captureToImage().toPixelMap()
             assertEquals(abTheme(10).background.toArgb(),pixels[2,pixels.height/2].toArgb())
         } finally {

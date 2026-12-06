@@ -75,8 +75,8 @@ class TorrentActivity: ComponentActivity() {
                 finally { busy = false }
             }
         }
-        fun add(title: String, magnet: String, number: String, uri: Uri?) = action {
-            TorrentJobs.add(this@TorrentActivity,title,magnet,number,uri,unmetered)
+        fun add(title: String, magnet: String, number: String, uri: Uri?, selected: Set<String>? = null) = action {
+            TorrentJobs.add(this@TorrentActivity,title,magnet,number,uri,unmetered,selected)
             message = "Раздача в списке загрузок"
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -92,7 +92,7 @@ class TorrentActivity: ComponentActivity() {
                         AbIconButton(AbIcon.BACK,"Назад",theme,onClick={ finish() })
                         Text("Rutor · BitTorrent",color=theme.text,fontWeight=FontWeight.Bold,fontSize=22.sp)
                     }
-                    Text("Внимание: поиск и скачивание с Rutor — только через Wi-Fi.",
+                    Text("Внимание: скачивание с Rutor работает только через VPN.",
                         color=theme.text,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
                     AbTextField(query,"Название книги или magnet-ссылка",theme,{query=it.take(8192)})
                     Row(Modifier.fillMaxWidth().toggleable(value=unmetered,enabled=!busy,role=Role.Checkbox,
@@ -101,6 +101,8 @@ class TorrentActivity: ComponentActivity() {
                             uncheckedColor=theme.muted,checkmarkColor=theme.background))
                         Text("Только безлимитное соединение",color=theme.text,modifier=Modifier.padding(start=8.dp))
                     }
+                    Text("Место сохранения: Библиотека → скачанные книги (внутреннее хранилище приложения).",
+                        color=theme.muted,fontSize=13.sp)
                     Text("Во время загрузки главы передаются другим участникам со скоростью до 64 КиБ/с. После загрузки раздача останавливается.",
                         color=theme.muted,fontSize=13.sp)
                     val label = if(query.trim().startsWith("magnet:",true)) "Скачать по magnet" else if(query.isBlank()) "Новые аудиокниги на Rutor" else "Найти на Rutor"
@@ -125,7 +127,7 @@ class TorrentActivity: ComponentActivity() {
                 val state = info?.state
                 val edition by produceState("",job.workId,state) {
                     value = info?.outputData?.getString("edition") ?: withContext(Dispatchers.IO) {
-                        runCatching { File(TorrentJobs.folder(this@TorrentActivity,job.hash),"edition").readText() }.getOrDefault("")
+                        runCatching { File(TorrentJobs.folder(this@TorrentActivity,job.key),"edition").readText() }.getOrDefault("")
                     }
                 }
                 Column(Modifier.fillMaxWidth().abGlass(theme,18).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -133,7 +135,7 @@ class TorrentActivity: ComponentActivity() {
                     Text(when(state) {
                         WorkInfo.State.RUNNING -> info?.progress?.getString("status") ?: "Запуск движка"
                         WorkInfo.State.ENQUEUED,WorkInfo.State.BLOCKED -> if(job.unmetered) "В очереди · только безлимитная сеть" else "В очереди"
-                        WorkInfo.State.SUCCEEDED -> "В библиотеке"
+                        WorkInfo.State.SUCCEEDED -> "Скачано · Библиотека (внутреннее хранилище)"
                         WorkInfo.State.FAILED -> info?.outputData?.getString("status") ?: "Ошибка загрузки"
                         WorkInfo.State.CANCELLED -> "Приостановлено"
                         null -> if(edition.isNotBlank()) "В библиотеке" else "Ожидает запуска"
@@ -150,7 +152,8 @@ class TorrentActivity: ComponentActivity() {
             items(books,key={it.torrentId}) { book ->
                 TorrentResultCard(book,expanded==book,contents,theme,!busy,
                     toggle={ expanded=if(expanded==book) null else book },
-                    retry={ attempt++ },download={ add(book.name,book.magnet,book.torrentId,null) })
+                    retry={ attempt++ },download={ add(book.name,book.magnet,book.torrentId,null) },
+                    downloadSelection={ title, paths -> add(title,book.magnet,book.torrentId,null,paths) })
             }
         }
     }
