@@ -34,9 +34,22 @@ internal object AutomaticProgressBackups {
             else->true
         }}
     }catch(_:Exception){false}
-    fun failureMessage(error:Exception)=if(error is ProgressSnapshotStore.InvalidSnapshot || error is org.json.JSONException)
-        "Копия не прошла проверку данных. Исходные записи и прежние копии сохранены."
-        else "Копия не создана. Прежние копии сохранены; проверьте доступ и свободное место."
+    fun failureMessage(error:Exception)=when(error) {
+        is LibraryBackup.ValidationFailure -> "Копия не прошла проверку: ${error.section}. Исходные записи и прежние копии сохранены."
+        is ProgressSnapshotStore.InvalidSnapshot,is org.json.JSONException,is IllegalArgumentException,is ClassCastException ->
+            "Копия не прошла проверку данных. Исходные записи и прежние копии сохранены."
+        else -> "Копия не создана. Прежние копии сохранены; проверьте доступ и свободное место."
+    }
+    private const val UPDATE_RESULT="last_pre_update_backup"
+    private val allowedSections=setOf("коллекции","избранное","очередь книг","закладки","позиции","метаданные изданий","статистика","сведения о книгах","настройки","превышен размер копии","превышено число записей","метаданные изданий или позиции")
+    private fun result(c:Context,status:String){
+        preferences(c).edit().putString(UPDATE_RESULT,status).apply()
+    }
+    fun updateDiagnostic(c:Context):String {
+        val status=preferences(c).getString(UPDATE_RESULT,"").orEmpty()
+        val allowed=allowedSections+setOf("успешно","проверка данных","проверка записанного архива","доступ или место")
+        return status.takeIf{it in allowed}.orEmpty()
+    }
     private fun updateStore(c:Context)=ProgressSnapshotStore(File(c.filesDir,"pre-update-snapshot"),1)
     fun snapshots(c:Context):List<Snapshot> = (store(c).files()+updateStore(c).files()).sortedByDescending{it.lastModified()}.map {file->
         val preview=try{LibraryBackup.inspect(c,Uri.fromFile(file))}catch(_:Exception){null}
@@ -61,11 +74,21 @@ internal object AutomaticProgressBackups {
                     LibraryBackup.export(c,Uri.fromFile(file),emptyList(),false){}
                 },{file->valid(c,file)})
                 preferences(c).edit().putString("status","Сохранена копия перед обновлением").apply()
+                result(c,"успешно")
             }
-        } catch(e:Exception){throw UpdateBackupFailure(e)}
+        } catch(e:Exception){
+            val status=when(e){
+                is LibraryBackup.ValidationFailure -> e.section.takeIf{it in allowedSections}?:"проверка данных"
+                is ProgressSnapshotStore.InvalidSnapshot -> "проверка записанного архива"
+                is org.json.JSONException,is IllegalArgumentException,is ClassCastException -> "проверка данных"
+                else -> "доступ или место"
+            }
+            result(c,status)
+            throw UpdateBackupFailure(e)
+        }
     }
     private val updateBackupLock=Any()
-    class UpdateBackupFailure(cause:Throwable):java.io.IOException("Не удалось сохранить копию перед обновлением. Проверьте коллекции и свободное место, затем повторите установку.",cause)
+    class UpdateBackupFailure(cause:Exception):java.io.IOException("Не удалось сохранить копию перед обновлением. "+failureMessage(cause),cause)
 
     suspend fun prepareRestore(c:Context) {
         require(!PlaybackService.state.value.isPlaying){"Сначала поставьте плеер на паузу"}

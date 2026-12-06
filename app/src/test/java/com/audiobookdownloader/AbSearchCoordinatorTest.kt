@@ -98,15 +98,20 @@ class AbSearchCoordinatorTest {
     }
     @Test(timeout=5000) fun parentCancellationClosesWorkWithoutReportingFakeSiteFailures()=runBlocking {
         var started=0;var closed=0;var reports=0
-        val allSlotsOccupied=CompletableDeferred<Unit>()
-        val search=launch {
+        val firstFour=CompletableDeferred<Unit>()
+        val run=launch {
             AbSearchCoordinator.search(listOf("a","b","c","d","e","f"),{5000},{
-                if(++started==4)allSlotsOccupied.complete(Unit)
+                started++
+                if(started==4)firstFour.complete(Unit)
                 try{awaitCancellation()}finally{closed++}
             },{_,_->reports++})
         }
-        allSlotsOccupied.await()
-        search.cancelAndJoin()
+        try {
+            withTimeout(3000){firstFour.await()}
+            assertEquals(4,started)
+            assertEquals(0,closed)
+            assertEquals(0,reports)
+        } finally {run.cancelAndJoin()}
         assertEquals(4,started);assertEquals(started,closed);assertEquals(0,reports)
     }
     @Test(timeout=5000) fun repeatedSourceChoicesReportOnceAndSingleSourceUsesSameRunner()=runBlocking {
@@ -143,13 +148,25 @@ class AbSearchCoordinatorTest {
         assertFalse(results.getValue("empty").fromCache)
     }
     @Test(timeout=5000) fun refreshCancellationNeverReportsFalseFailures()=runBlocking {
-        var previewed=false;var reports=0
+        var previewed=false;var reports=0;var started=0;var closed=0
+        val bothStarted=CompletableDeferred<Unit>()
         val old=SiteSearchResult(listOf(BookLink("Old","https://example.org/old")))
-        withTimeoutOrNull(100){
-            AbSearchCoordinator.refresh(listOf("a","b"),{5000},{old},{awaitCancellation()},
-                {previewed=true},{_,_->reports++})
+        val run=launch {
+            AbSearchCoordinator.refresh(listOf("a","b"),{5000},{old},{
+                assertTrue(previewed)
+                started++
+                if(started==2)bothStarted.complete(Unit)
+                try{awaitCancellation()}finally{closed++}
+            },{previewed=true},{_,_->reports++})
         }
-        assertTrue(previewed);assertEquals(0,reports)
+        try {
+            withTimeout(3000){bothStarted.await()}
+            assertTrue(previewed)
+            assertEquals(2,started)
+            assertEquals(0,reports)
+        } finally {run.cancelAndJoin()}
+        assertEquals(2,closed)
+        assertEquals(0,reports)
     }
 
     @Test(timeout=10000) fun all28SourcesUseFourBoundedSlotsAndReportExactlyOnce()=runBlocking {
