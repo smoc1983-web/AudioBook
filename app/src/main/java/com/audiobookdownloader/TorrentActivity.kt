@@ -82,6 +82,15 @@ class TorrentActivity: ComponentActivity() {
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) add("","","",uri)
         }
+        var exportEdition by rememberSaveable { mutableStateOf("") }
+        val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val selectedEdition = exportEdition
+            exportEdition = ""
+            if(uri != null && selectedEdition.isNotBlank()) action {
+                val location = TorrentFileExport.copy(this@TorrentActivity,selectedEdition,uri)
+                message = "Копия сохранена: " + location
+            }
+        }
         LaunchedEffect(Unit) { refresh() }
         LazyColumn(Modifier.fillMaxSize().systemBarsPadding().imePadding(),contentPadding=PaddingValues(16.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -101,7 +110,7 @@ class TorrentActivity: ComponentActivity() {
                             uncheckedColor=theme.muted,checkmarkColor=theme.background))
                         Text("Только безлимитное соединение",color=theme.text,modifier=Modifier.padding(start=8.dp))
                     }
-                    Text("Место сохранения: Библиотека → скачанные книги (внутреннее хранилище приложения).",
+                    Text("Место сохранения: Библиотека → скачанные книги. Файлы во внутреннем хранилище; готовую книгу можно скопировать в папку телефона.",
                         color=theme.muted,fontSize=13.sp)
                     Text("Во время загрузки главы передаются другим участникам со скоростью до 64 КиБ/с. После загрузки раздача останавливается.",
                         color=theme.muted,fontSize=13.sp)
@@ -143,6 +152,10 @@ class TorrentActivity: ComponentActivity() {
                     if (edition.isNotBlank()) AbButton("Открыть книгу",theme) {
                         startActivity(Intent(this@TorrentActivity,MainActivity::class.java).setAction(AbWidgetRoutes.IMPORTED)
                             .putExtra("edition",edition)); finish()
+                    }
+                    if (edition.isNotBlank()) AbButton("Сохранить в папку телефона",theme,enabled=!busy) {
+                        exportEdition = edition
+                        exportPicker.launch(null)
                     }
                     if (state != null && !state.isFinished) AbButton("Пауза",theme) { wm.cancelWorkById(job.workId) }
                     else if (edition.isBlank()) AbButton("Возобновить",theme,enabled=!busy) { action { TorrentJobs.resume(this@TorrentActivity,job) } }
