@@ -59,6 +59,7 @@ class TorrentAppearanceTest {
             prefs.edit().putInt("glass_theme",10).remove("custom_background_uri").remove("appearance_dim").commit()
             compose.activityRule.scenario.recreate()
             compose.onNodeWithText("Rutor · BitTorrent").assertIsDisplayed()
+            compose.onNodeWithText("Внимание: поиск и скачивание с Rutor — только через Wi-Fi.").assertIsDisplayed()
             val pixels = compose.onRoot().captureToImage().toPixelMap()
             assertEquals(abTheme(10).background.toArgb(),pixels[2,pixels.height/2].toArgb())
         } finally {
