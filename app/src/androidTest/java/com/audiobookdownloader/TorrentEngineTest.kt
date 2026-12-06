@@ -135,6 +135,21 @@ class TorrentEngineTest {
         Unit
     }
 
+    @Test fun selectedFileDoesNotIncludeOtherAudioInSameTorrent() {
+        // Use the same bencoded fixture with a second audio extension and equal path length.
+        val raw = metadata("Book",wav(),ByteArray(17000)).toString(Charsets.ISO_8859_1)
+            .replace("note.pdf","note.wav").toByteArray(Charsets.ISO_8859_1)
+        val info = TorrentInfo(raw)
+        val payload = File(context.cacheDir,"two-audio-selection")
+        val first = setOf("Book/track.wav")
+        val second = setOf("Book/note.wav")
+        assertEquals(2,TorrentEngine.tracks(info,payload).size)
+        assertEquals(first,TorrentEngine.tracks(info,payload,first).map { it.path }.toSet())
+        assertEquals(second,TorrentEngine.tracks(info,payload,second).map { it.path }.toSet())
+        val hash = info.infoHash().toHex().lowercase()
+        assertNotEquals(TorrentJobs.selectionKey(hash,first),TorrentJobs.selectionKey(hash,second))
+    }
+
     @Test fun selectionKeysAndExactAudioPathsAreStable() {
         val info = TorrentInfo(metadata("Book",wav(),ByteArray(17000)))
         val hash = info.infoHash().toHex().lowercase()
