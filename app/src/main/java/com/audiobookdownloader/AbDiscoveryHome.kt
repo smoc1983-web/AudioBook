@@ -20,6 +20,33 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clipToBounds
 
+/** Home recommendations have their own cache keys; never confuse them with a search query. */
+internal object AbDiscoveryCache {
+    private const val QUERY="home-catalogue-v1"
+    private fun key(site:String)="discovery:"+site
+    suspend fun read(context:android.content.Context,sites:List<String>):Map<String,SiteSearchResult> {
+        val result=linkedMapOf<String,SiteSearchResult>()
+        for(site in sites){
+            AbSearchCache.getPreview(context,key(site),QUERY)?.takeIf{it.books.isNotEmpty()}?.let{
+                result[site]=it.copy(fromCache=true)
+            }
+        }
+        return result
+    }
+    suspend fun save(context:android.content.Context,site:String,result:SiteSearchResult){
+        if(result.books.isEmpty()||result.error.isNotBlank())return
+        AbSearchCache.put(context,key(site),QUERY,result.copy(books=result.books.take(24),fromCache=false))
+    }
+}
+
+internal fun abDiscoveryReports(fresh:Map<String,SiteSearchResult>,cached:Map<String,SiteSearchResult>,
+    sources:List<String>):Map<String,SiteSearchResult> =
+    sources.mapNotNull{site->
+        val report=fresh[site]?.takeIf{it.books.isNotEmpty()}
+            ?:cached[site]?.takeIf{it.books.isNotEmpty()}?.copy(fromCache=true)
+        report?.let{site to it}
+    }.toMap()
+
 @Composable
 internal fun AbDiscoveryLoaders(reports:Map<String,SiteSearchResult>,sources:List<String> = AbBookSources.searchOrder,
     onResult:(String,SiteSearchResult)->Unit) {
@@ -37,23 +64,32 @@ internal fun AbDiscoveryLoaders(reports:Map<String,SiteSearchResult>,sources:Lis
 }
 
 @Composable
-internal fun AbDiscoveries(reports:Map<String,SiteSearchResult>,actions:AbActions,theme:AbTheme,
-    requested: Boolean,onLoad:()->Unit,sources:List<String>) {
+internal fun AbDiscoveries(reports:Map<String,SiteSearchResult>,cached:Map<String,SiteSearchResult>,
+    theme:AbTheme,requested:Boolean,onLoad:()->Unit,sources:List<String>,onOpen:(BookLink)->Unit) {
     Column {
         AbHeading("На сайтах сейчас",theme)
-        val books=remember(reports,sources) {
-            mergeSearchBooks(sources.flatMap{reports[it]?.books.orEmpty().take(24)})
-                .take(18)
+        val available=remember(reports,cached,sources){abDiscoveryReports(reports,cached,sources)}
+        val books=remember(available,sources) {
+            // Fresh cards take precedence over older previews, but a failed source
+            // never erases its last successful collection.
+            val order=sources.sortedBy{available[it]?.fromCache!=false}
+            mergeSearchBooks(order.flatMap{available[it]?.books.orEmpty().take(24)}).take(18)
         }
-        if(books.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            items(books,key={it.url}) {book -> AbPoster(BookRef(book.title,book.url,book.coverUrl),null,theme,null,
-                Modifier.width(118.dp)){actions.openSite(book,book.url)} }
-        } else if(!requested) {
-            Text("Подборку можно загрузить отдельно. Поиск и библиотека доступны.",color=theme.muted,fontSize=12.sp)
-            AbButton("Загрузить подборку",theme,onClick=onLoad)
-        } else Text(if(sources.count{it in reports}<sources.size) "Загружаем каталоги…"
-            else "Подборка сейчас недоступна. Найдите книгу через поиск.",
-            color=theme.muted,fontSize=12.sp)
+        val completed=sources.count{it in reports}
+        val loading=requested && completed<sources.size
+        if(books.isNotEmpty()) {
+            if(available.values.any{it.fromCache})Text("Сохранённые карточки · доступность уточняется при открытии",
+                color=theme.muted,fontSize=12.sp)
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                items(books,key={it.url}) {book -> AbPoster(BookRef(book.title,book.url,book.coverUrl),null,theme,null,
+                    Modifier.width(118.dp)){onOpen(book)} }
+            }
+        }
+        if(loading)Text("Загружаем каталоги · $completed/${sources.size}",color=theme.muted,fontSize=12.sp)
+        else {
+            if(books.isEmpty())Text(if(!requested)"Подборку можно загрузить отдельно. Поиск и библиотека доступны."
+                else "Не удалось получить карточки. Проверьте соединение и повторите.",color=theme.muted,fontSize=12.sp)
+            AbButton(if(requested)"Обновить подборку" else "Загрузить подборку",theme,onClick=onLoad)
+        }
     }
 }
