@@ -101,7 +101,7 @@ jobs:
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           script: |
-            GITHUB_RUN_NUMBER=104 gradle :app:connectedDebugAndroidTest -PaudiobookChannel=test -Pandroid.testInstrumentationRunnerArguments.class=com.audiobookdownloader.AbSearchInputTest,com.audiobookdownloader.BookmarkUiTest,com.audiobookdownloader.IdlePlaybackTest,com.audiobookdownloader.DiagnosticPrivacyAndroidTest,com.audiobookdownloader.WebViewIsolationTest,com.audiobookdownloader.DownloadQueueStoreTest,com.audiobookdownloader.DurableQueueTest --max-workers=2 --console=plain
+            GITHUB_RUN_NUMBER=104 gradle :app:connectedDebugAndroidTest -PaudiobookChannel=test -Pandroid.testInstrumentationRunnerArguments.class=com.audiobookdownloader.AbSearchInputTest,com.audiobookdownloader.DiscoveryHomeTest,com.audiobookdownloader.BookmarkUiTest,com.audiobookdownloader.IdlePlaybackTest,com.audiobookdownloader.DiagnosticPrivacyAndroidTest,com.audiobookdownloader.WebViewIsolationTest,com.audiobookdownloader.DownloadQueueStoreTest,com.audiobookdownloader.DurableQueueTest --max-workers=2 --console=plain
             bash tools/tests/queue-process-check.sh com.audiobookdownloader.test
       - name: Upload emulator evidence, including failures
         if: always()
