@@ -170,6 +170,10 @@ internal object AbCrashReport {
         if(checks.isNotBlank())text.append("\n=== Последние проверки аудио по источникам ===\n"+checks+"\n")
         val search=AbSourceTrace.readSearch(context)
         if(search.isNotBlank())text.append("\n=== Последний общий поиск (без запроса) ===\n"+AbDiagnosticSections.summary(search,(AbBookSources.all+AbExtraSources.browserOnly.map{it.first}).toSet())+"\n")
+        try{
+            val backup=AutomaticProgressBackups.updateDiagnostic(context)
+            if(backup.isNotBlank())text.append("\n=== Копия перед обновлением ===\n").append(backup).append('\n')
+        }catch(_:Exception){}
         val library=context.getSharedPreferences("audiobook_diagnostics",Context.MODE_PRIVATE).getString("last_library","").orEmpty()
         if(library.isNotBlank())text.append("\n=== Последняя синхронизация библиотеки ===\n"+AbDiagnosticSections.summary(library,emptySet())+"\n")
         val playback=AbPlaybackTrace.read(context)
