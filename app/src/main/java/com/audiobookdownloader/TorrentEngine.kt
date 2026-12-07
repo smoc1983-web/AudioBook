@@ -78,7 +78,7 @@ internal object TorrentEngine {
     data class Track(val index: Int, val path: String, val size: Long)
     fun isAudio(path: String) = path.substringAfterLast('.', "").lowercase() in extensions
 
-    fun tracks(info: TorrentInfo, payload: File, selected: Set<String>? = null): List<Track> {
+    fun tracks(info: TorrentInfo, payload: File, selected: Set<String>? = null, enforceLimit: Boolean = true): List<Track> {
         require(info.isValid && info.numFiles() in 1..8192) { "Некорректный список файлов раздачи" }
         val storage = info.files()
         val seen = HashSet<String>()
@@ -100,7 +100,7 @@ internal object TorrentEngine {
         }
         require(selected == null || audio.map { it.path }.toSet() == selected) { "Выбранные аудиофайлы отсутствуют в раздаче" }
         require(audio.isNotEmpty()) { "В раздаче нет поддерживаемых аудиофайлов" }
-        require(audio.size <= maxAudioFiles) {
+        require(!enforceLimit || audio.size <= maxAudioFiles) {
             "Больше 5000 аудиофайлов. Выберите отдельную книгу или папку."
         }
         return audio.sortedWith { a,b -> SharedAudioRules.compare(a.path,b.path) }

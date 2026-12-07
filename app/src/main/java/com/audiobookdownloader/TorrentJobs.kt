@@ -84,16 +84,18 @@ internal object TorrentJobs {
     }
     fun list(c: Context): List<TorrentJob> = root(c).listFiles().orEmpty().filter { keyFormat.matches(it.name) }
         .mapNotNull { runCatching { read(it) }.getOrNull() }.sortedBy { it.title }
-    suspend fun add(c: Context, title: String, magnet: String, number: String, uri: Uri?, unmetered: Boolean, selected: Set<String>? = null) =
+    suspend fun add(c: Context, title: String, magnet: String, number: String, uri: Uri?, unmetered: Boolean, selected: Set<String>? = null, savedMetadata: ByteArray? = null) =
         withContext(Dispatchers.IO) {
-            val bytes = uri?.let {
+            require(uri==null || savedMetadata==null)
+            val bytes = savedMetadata ?: uri?.let {
                 SharedAudioInputs.validate(c,it)
                 TorrentEngine.readMetadata(requireNotNull(c.contentResolver.openInputStream(it)) { "Файл недоступен" })
             }
-            val info = bytes?.let { TorrentInfo(it) }
+            val info = bytes?.let { require(it.size in 1..TorrentEngine.maxMetadata); TorrentInfo(it) }
+            if(info!=null && magnet.isNotBlank())require(info.infoHash().toHex().equals(TorrentEngine.magnetHash(magnet),true))
             val hash = info?.infoHash()?.toHex()?.lowercase() ?: TorrentEngine.magnetHash(magnet)
             val dir = folder(c,selectionKey(hash,selected))
-            if (info != null) TorrentEngine.tracks(info,File(dir,"payload"),selected)
+            if (info != null) TorrentEngine.tracks(info,File(dir,"payload"),selected,enforceLimit=selected!=null)
             edits.withLock {
                 require(dir.isDirectory || dir.mkdirs()) { "Не удалось создать папку задания" }
                 val job = TorrentJob(hash,title.ifBlank { info?.name() ?: "Раздача " + hash.take(10) }.take(200),

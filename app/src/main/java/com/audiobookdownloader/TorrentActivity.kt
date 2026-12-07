@@ -64,6 +64,8 @@ class TorrentActivity: ComponentActivity() {
         var jobs by remember { mutableStateOf(emptyList<TorrentJob>()) }
         var message by rememberSaveable { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
+        var selectionJob by remember { mutableStateOf<TorrentJob?>(null) }
+        var selectionFiles by remember { mutableStateOf(emptyList<TorrentEntry>()) }
         val wm = remember { WorkManager.getInstance(this) }
         suspend fun refresh() { jobs = withContext(Dispatchers.IO) { TorrentJobs.list(this@TorrentActivity) } }
         fun action(block: suspend () -> Unit) {
@@ -81,6 +83,19 @@ class TorrentActivity: ComponentActivity() {
         fun add(title: String, magnet: String, number: String, uri: Uri?, selected: Set<String>? = null) = action {
             TorrentJobs.add(this@TorrentActivity,title,magnet,number,uri,unmetered,selected)
             message = "Раздача в списке загрузок"
+        }
+        if(selectionJob!=null) AbDialog("Выберите отдельную книгу",theme,{selectionJob=null}) {
+            val job=selectionJob!!
+            TorrentFolderBrowser(selectionFiles,theme,!busy) { title,paths ->
+                selectionJob=null
+                action {
+                    val bytes=withContext(Dispatchers.IO) {
+                        File(TorrentJobs.folder(this@TorrentActivity,job.key),"book.torrent").inputStream().let(TorrentEngine::readMetadata)
+                    }
+                    TorrentJobs.add(this@TorrentActivity,title,"magnet:?xt=urn:btih:"+job.hash,job.number,null,job.unmetered,paths,bytes)
+                    message="Выбранная книга в списке загрузок"
+                }
+            }
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) add("","","",uri)
@@ -155,7 +170,7 @@ class TorrentActivity: ComponentActivity() {
                     }
                 }
                 val failedLimit=state==WorkInfo.State.FAILED && info?.outputData?.getString("status").orEmpty().let {
-                    it.contains("5000 аудиофайлов") || it.contains("256 папок") || it.contains("до 128 аудиофайлов")
+                    it.contains("5000 аудиофайлов") || it.contains("256 папок")
                 }
                 Column(Modifier.fillMaxWidth().abGlass(theme,18).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(job.title,style=MaterialTheme.typography.titleMedium)
@@ -179,10 +194,14 @@ class TorrentActivity: ComponentActivity() {
                         }
                     }
                     if (state != null && !state.isFinished) AbButton("Пауза",theme) { wm.cancelWorkById(job.workId) }
-                    else if(failedLimit && job.number.isNotBlank()) AbButton("Выбрать отдельную книгу",theme,enabled=!busy) {
-                        val book=RutorBook(job.title,job.magnet,job.number,"","", "https://rutor.info/torrent/"+job.number+"/")
-                        if(books.none{it.torrentId==book.torrentId}) books=listOf(book)+books
-                        expanded=books.first{it.torrentId==book.torrentId};attempt++
+                    else if(failedLimit) AbButton("Выбрать отдельную книгу",theme,enabled=!busy) {
+                        action {
+                            selectionFiles=withContext(Dispatchers.IO) {
+                                val bytes=File(TorrentJobs.folder(this@TorrentActivity,job.key),"book.torrent").inputStream().let(TorrentEngine::readMetadata)
+                                RutorCatalog.filesFromMetadata("magnet:?xt=urn:btih:"+job.hash,bytes)
+                            }
+                            selectionJob=job
+                        }
                     }
                     else if (state!=WorkInfo.State.SUCCEEDED && (editions.isEmpty()||state==WorkInfo.State.FAILED||state==WorkInfo.State.CANCELLED))
                         AbButton("Возобновить",theme,enabled=!busy) { action { TorrentJobs.resume(this@TorrentActivity,job) } }
