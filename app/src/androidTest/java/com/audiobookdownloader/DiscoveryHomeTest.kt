@@ -16,6 +16,28 @@ import org.junit.runner.RunWith
 class DiscoveryHomeTest {
     @get:Rule val compose=createComposeRule()
     private val context=ApplicationProvider.getApplicationContext<Context>()
+    @Test fun homeUsesEnabledSourcesInsteadOfSingleSearchFilter(){
+        val prefs=context.getSharedPreferences("qa-discovery-source-selection",0)
+        try {
+            prefs.edit().putBoolean("predanie_source_added",true)
+                .putStringSet("search_enabled_sources",setOf("Bookinfo","Книгоблуд"))
+                .putString("search_source","Bookinfo").commit()
+            val sources=abDiscoverySources(prefs)
+            assertEquals(setOf("Bookinfo","Книгоблуд"),sources.toSet())
+            assertEquals(listOf("Книгоблуд"),abDiscoveryPending(
+                mapOf("Bookinfo" to SiteSearchResult(emptyList(),"timeout")),sources))
+            assertEquals(3,abDiscoveryPending(emptyMap(),AbBookSources.searchOrder).size)
+        }finally{prefs.edit().clear().commit()}
+    }
+    @Test fun homeCardsIncludeOtherSitesEvenWithLargeFirstCatalogue(){
+        val sources=listOf("Bookinfo","Книгоблуд")
+        val many=(1..24).map{BookLink("Bookinfo volume $it","https://bookinfo.net/qa/books/$it")}
+        val other=BookLink("Книга другого сайта","https://mob.knigoblud.club/qa")
+        val cards=abDiscoveryCards(mapOf(sources[0] to SiteSearchResult(many),
+            sources[1] to SiteSearchResult(listOf(other))),sources)
+        assertTrue(cards.any{it.url==other.url})
+        assertTrue(cards.size<=18)
+    }
     @Test fun failedRefreshKeepsStoredCardsAndOffersRetry(){
         val site="Bookinfo"
         val old=BookLink("Сохранённая книга QA","https://bookinfo.net/qa/books/old")

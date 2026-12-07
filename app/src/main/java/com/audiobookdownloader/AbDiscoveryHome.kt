@@ -91,19 +91,43 @@ internal fun abDiscoveryReports(fresh:Map<String,SiteSearchResult>,cached:Map<St
         report?.let{site to it}
     }.toMap()
 
+// Home is independent from the currently selected search-site filter.
+internal fun abDiscoverySources(prefs:android.content.SharedPreferences):List<String> =
+    AbBookSources.enabled(prefs).distinct()
+
+internal fun abDiscoveryPending(reports:Map<String,SiteSearchResult>,sources:List<String>):List<String> =
+    sources.distinct().filterNot { it in reports }.take(3)
+
+/** Interleave sources so a large catalogue cannot hide every other site's cards. */
+internal fun abDiscoveryCards(available:Map<String,SiteSearchResult>,sources:List<String>):List<BookLink> {
+    val groups=sources.distinct().sortedBy{available[it]?.fromCache!=false}
+        .map{available[it]?.books.orEmpty().take(24)}
+    val ordered=(0 until 24).flatMap{index->groups.mapNotNull{it.getOrNull(index)}}
+    return mergeSearchBooks(ordered).take(18)
+}
+
 @Composable
 internal fun AbDiscoveryLoaders(reports:Map<String,SiteSearchResult>,sources:List<String> = AbBookSources.searchOrder,
     onResult:(String,SiteSearchResult)->Unit) {
     val latestResult by androidx.compose.runtime.rememberUpdatedState(onResult)
     Box(Modifier.fillMaxWidth().height(1.dp).clipToBounds()) {
-        // Fetch one site at a time to limit renderer memory on older phones.
-        val next=sources.map{it to AbBookSources.home(it)}
-            .firstOrNull { !reports.containsKey(it.first) }
-        if(next!=null) key(next.first) {HiddenBookWebView(onFailure={
-            latestResult(next.first,SiteSearchResult(emptyList(),it))
-        }) {web ->
-            AbHomeTask(web,next.second) {latestResult(next.first,it)}
-        }}
+        // A slow or unreachable source must not block other catalogues.
+        // Keep only three browsers alive, independently of the visible scroll position.
+        abDiscoveryPending(reports,sources).forEach { site -> key(site) {
+            var delivered by remember { androidx.compose.runtime.mutableStateOf(false) }
+            fun deliver(result:SiteSearchResult) {
+                if(!delivered) { delivered=true;latestResult(site,result) }
+            }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(27_000L)
+                deliver(SiteSearchResult(emptyList(),"Каталог не ответил",durationMs=27_000L))
+            }
+            if(!delivered) HiddenBookWebView(onFailure={
+                deliver(SiteSearchResult(emptyList(),it))
+            }) {web ->
+                AbHomeTask(web,AbBookSources.home(site)) {deliver(it)}
+            }
+        } }
     }
 }
 
@@ -114,10 +138,7 @@ internal fun AbDiscoveries(reports:Map<String,SiteSearchResult>,cached:Map<Strin
         AbHeading("На сайтах сейчас",theme)
         val available=remember(reports,cached,sources){abDiscoveryReports(reports,cached,sources)}
         val books=remember(available,sources) {
-            // Fresh cards take precedence over older previews, but a failed source
-            // never erases its last successful collection.
-            val order=sources.sortedBy{available[it]?.fromCache!=false}
-            mergeSearchBooks(order.flatMap{available[it]?.books.orEmpty().take(24)}).take(18)
+            abDiscoveryCards(available,sources)
         }
         val completed=sources.count{it in reports}
         val loading=requested && completed<sources.size
@@ -133,6 +154,9 @@ internal fun AbDiscoveries(reports:Map<String,SiteSearchResult>,cached:Map<Strin
         else {
             if(books.isEmpty())Text(if(!requested)"Подборку можно загрузить отдельно. Поиск и библиотека доступны."
                 else "Не удалось получить карточки. Проверьте соединение и повторите.",color=theme.muted,fontSize=12.sp)
+            val failures=sources.filter{reports[it]?.books?.isEmpty()==true}
+            if(failures.isNotEmpty())Text("Не получили карточки: "+failures.joinToString(", "),
+                color=theme.muted,fontSize=12.sp)
             AbButton(if(requested)"Обновить подборку" else "Загрузить подборку",theme,onClick=onLoad)
         }
     }
