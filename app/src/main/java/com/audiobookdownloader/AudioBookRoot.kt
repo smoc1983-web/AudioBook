@@ -86,7 +86,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
     }
 
     fun setAppSkin(skin: Int) {
-        appSkin = skin.coerceIn(1,10)
+        appSkin = skin.coerceIn(1,HolidayAppearance.ID)
         prefs.edit()
             .putInt("glass_theme", appSkin)
             .remove("app_skin")

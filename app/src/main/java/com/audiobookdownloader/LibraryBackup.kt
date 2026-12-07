@@ -154,7 +154,7 @@ internal object LibraryBackup {
                     // MediaPlayer.getDuration() returns -1 for an unknown duration.
                     // Preserve that sentinel for duration fields only, never for a position.
                     require(it>=0 || it==-1&&(key.startsWith("book_duration_")||key.startsWith("book_chapter_duration_")))
-                    if(key=="glass_theme")require(it in 1..10)
+                    if(key=="glass_theme")require(it in 1..HolidayAppearance.ID)
                 }
                 "boolean"->row.getBoolean("value")
                 "float"->row.getDouble("value").toFloat().also{require(it.isFinite()&&it in -1f..10f)}

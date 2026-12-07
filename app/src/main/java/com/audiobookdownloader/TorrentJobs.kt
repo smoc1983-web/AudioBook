@@ -19,12 +19,30 @@ internal data class TorrentJob(val hash: String, val title: String, val magnet: 
 }
 
 internal object TorrentJobs {
+    data class Edition(val title:String,val id:String)
+    fun editions(dir:File):List<Edition> {
+        val file=File(dir,"editions.json")
+        if(!file.isFile) return File(dir,"edition").takeIf{it.isFile}?.readText()?.takeIf{it.isNotBlank()}
+            ?.let{listOf(Edition("",it))}.orEmpty()
+        val rows=org.json.JSONArray(AtomicFile(file).readFully().decodeToString())
+        require(rows.length()<=TorrentEngine.maxBooks)
+        return (0 until rows.length()).map { i ->
+            val row=rows.getJSONObject(i)
+            Edition(row.getString("title"),row.getString("id"))
+        }
+    }
+    fun saveEditions(dir:File,values:List<Edition>) {
+        require(values.size<=TorrentEngine.maxBooks)
+        val rows=org.json.JSONArray()
+        values.forEach { rows.put(JSONObject().put("title",it.title).put("id",it.id)) }
+        atomic(File(dir,"editions.json"),rows.toString().encodeToByteArray())
+    }
     private val hashFormat = Regex("[0-9a-f]{40}")
     private val keyFormat = Regex("[0-9a-f]{40}(-[0-9a-f]{64})?")
     fun selectionKey(hash: String, selected: Set<String>?): String {
         require(hashFormat.matches(hash))
         if (selected == null) return hash
-        require(selected.isNotEmpty() && selected.size <= SharedAudioRules.MAX_FILES && selected.all {
+        require(selected.isNotEmpty() && selected.size <= TorrentEngine.maxAudioFiles && selected.all {
             it.length in 1..2048 && it.none { c -> c.isISOControl() || c == '\\' } &&
                 it.split('/').none { part -> part.isEmpty() || part == "." || part == ".." }
         }) { "Некорректный выбор файлов" }
@@ -66,16 +84,18 @@ internal object TorrentJobs {
     }
     fun list(c: Context): List<TorrentJob> = root(c).listFiles().orEmpty().filter { keyFormat.matches(it.name) }
         .mapNotNull { runCatching { read(it) }.getOrNull() }.sortedBy { it.title }
-    suspend fun add(c: Context, title: String, magnet: String, number: String, uri: Uri?, unmetered: Boolean, selected: Set<String>? = null) =
+    suspend fun add(c: Context, title: String, magnet: String, number: String, uri: Uri?, unmetered: Boolean, selected: Set<String>? = null, savedMetadata: ByteArray? = null) =
         withContext(Dispatchers.IO) {
-            val bytes = uri?.let {
+            require(uri==null || savedMetadata==null)
+            val bytes = savedMetadata ?: uri?.let {
                 SharedAudioInputs.validate(c,it)
                 TorrentEngine.readMetadata(requireNotNull(c.contentResolver.openInputStream(it)) { "Файл недоступен" })
             }
-            val info = bytes?.let { TorrentInfo(it) }
+            val info = bytes?.let { require(it.size in 1..TorrentEngine.maxMetadata); TorrentInfo(it) }
+            if(info!=null && magnet.isNotBlank())require(info.infoHash().toHex().equals(TorrentEngine.magnetHash(magnet),true))
             val hash = info?.infoHash()?.toHex()?.lowercase() ?: TorrentEngine.magnetHash(magnet)
             val dir = folder(c,selectionKey(hash,selected))
-            if (info != null) TorrentEngine.tracks(info,File(dir,"payload"),selected)
+            if (info != null) TorrentEngine.tracks(info,File(dir,"payload"),selected,enforceLimit=selected!=null)
             edits.withLock {
                 require(dir.isDirectory || dir.mkdirs()) { "Не удалось создать папку задания" }
                 val job = TorrentJob(hash,title.ifBlank { info?.name() ?: "Раздача " + hash.take(10) }.take(200),
@@ -86,8 +106,8 @@ internal object TorrentJobs {
                 if (state != null && !state.isFinished) return@withLock
                 val editionFile = File(dir,"edition")
                 if (editionFile.isFile) {
-                    val edition = editionFile.readText()
-                    if (SharedAudioStore.library(c).any { it.editionId == edition }) return@withLock
+                    val existing = SharedAudioStore.library(c).map { it.editionId }.toSet()
+                    if (editions(dir).let{it.isNotEmpty() && it.all{row->row.id in existing}}) return@withLock
                     check(editionFile.delete())
                 }
                 if (bytes != null) atomic(File(dir,"book.torrent"),bytes)

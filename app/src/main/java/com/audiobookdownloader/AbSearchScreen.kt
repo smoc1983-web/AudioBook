@@ -64,7 +64,8 @@ import androidx.compose.ui.Alignment
 internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<LibraryBook>,
     prefs: android.content.SharedPreferences,theme: AbTheme,onMenu:(BookRef)->Unit,
     catalogue: Map<String,SiteSearchResult>,catalogueRequested: Boolean,onLoadCatalogue:()->Unit,
-    cachedCatalogue:Map<String,SiteSearchResult> = emptyMap()) {
+    cachedCatalogue:Map<String,SiteSearchResult> = emptyMap(),
+    discoverySources:List<String> = abDiscoverySources(prefs)) {
     val durationCache by AbAudioDurations.state.collectAsState()
     var genreAtlas by remember {mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)}
     val resources=androidx.compose.ui.platform.LocalContext.current.resources
@@ -397,7 +398,7 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
             }
             item(key="book-rankings") { AbBookRankings(rankings,theme,foreground,actions.searchRanked) }
             item(key="discoveries") {AbDiscoveries(catalogue,cachedCatalogue,theme,catalogueRequested,onLoadCatalogue,
-                if(data.searchSource.isBlank())enabledSources.toList() else listOf(data.searchSource)){book->actions.openSite(book,book.url)}}
+                discoverySources){book->actions.openSite(book,book.url)}}
         }
     }
     } // Cover requests wait for this list to stop scrolling.

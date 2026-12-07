@@ -206,9 +206,16 @@ internal object AbCoverStore {
         val cached=synchronized(searchCoverUrlCache){searchCoverUrlCache[page].orEmpty()}
         if(adequate(cached))return best
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val found=findCoverUrlFromBookPage(page)
-        if(found.isNotBlank())synchronized(searchCoverUrlCache){searchCoverUrlCache[page]=found}
-        adequate(found)
+        if(runCatching{java.net.URL(page).host.lowercase() in setOf("rutor.info","www.rutor.info")}.getOrDefault(false)) {
+            for(found in RutorCatalog.coverUrls(page)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if(adequate(found)) { synchronized(searchCoverUrlCache){searchCoverUrlCache[page]=found}; break }
+            }
+        } else {
+            val found=findCoverUrlFromBookPage(page)
+            if(found.isNotBlank())synchronized(searchCoverUrlCache){searchCoverUrlCache[page]=found}
+            adequate(found)
+        }
         return best
     }
 

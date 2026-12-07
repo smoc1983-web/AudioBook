@@ -62,21 +62,28 @@ class TorrentWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,par
                 val info = TorrentInfo(meta)
                 require(info.infoHash().toHex().equals(job.hash,true)) { "Хеш раздачи изменился" }
                 val audio = TorrentEngine.tracks(info,payload,job.selected)
+                val title = if (job.title.startsWith("Раздача ") && info.name().isNotBlank()) info.name() else job.title
+                val groups=TorrentEngine.groups(title,audio)
                 TorrentEngine.download(info,payload,audio) { done,total,peers ->
                     report("Загружено ${100*done/total}% · участников $peers")
                 }
-                report("Проверка аудио и добавление в библиотеку")
-                val inputs = audio.map { track ->
-                    val file = TorrentJobs.checkedPayload(context,File(payload,track.path))
-                    require(file.length() == track.size) { "Один из файлов загружен не полностью" }
-                    SharedAudioInput(Uri.EMPTY,SharedAudioRules.label(file.name),track.size,file)
+                val editions = mutableListOf<TorrentJobs.Edition>()
+                for((index,group) in groups.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    report("Добавление книги ${index+1}/${groups.size} в библиотеку")
+                    val inputs = group.tracks.map { track ->
+                        val file = TorrentJobs.checkedPayload(context,File(payload,track.path))
+                        require(file.length() == track.size) { "Один из файлов загружен не полностью" }
+                        SharedAudioInput(Uri.EMPTY,SharedAudioRules.label(file.name),track.size,file)
+                    }
+                    val imported = SharedAudioStore.import(context,inputs,group.title,SharedImportCancellation()) { _,_-> }
+                    editions += TorrentJobs.Edition(imported.book.title,imported.book.edition)
+                    TorrentJobs.saveEditions(dir,editions)
                 }
-                val title = if (job.title.startsWith("Раздача ") && info.name().isNotBlank()) info.name() else job.title
-                val imported = SharedAudioStore.import(context,inputs,title,SharedImportCancellation()) { _,_-> }
-                TorrentJobs.atomic(File(dir,"edition"),imported.book.edition.encodeToByteArray())
+                TorrentJobs.atomic(File(dir,"edition"),editions.first().id.encodeToByteArray())
                 payload.deleteRecursively()
                 File(dir,"metadata").deleteRecursively()
-                Result.success(workDataOf("edition" to imported.book.edition))
+                Result.success(workDataOf("edition" to editions.first().id))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

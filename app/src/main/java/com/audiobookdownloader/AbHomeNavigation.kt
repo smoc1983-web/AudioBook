@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,9 +39,7 @@ internal const val AB_PRODUCT_NAME=BuildConfig.PRODUCT_NAME
 @Composable
 internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySyncState,
     prefs: android.content.SharedPreferences,foreground: Boolean,browserGeneration: Int,automaticCatalogs: Boolean) {
-    val theme=remember(data.skin,data.version) {abTheme(data.skin).copy(
-        dim=prefs.getFloat("appearance_dim",0f).coerceIn(0f,.8f),
-        cardOpacity=prefs.getFloat("appearance_card_opacity",-1f).let{if(it<0)-1f else it.coerceIn(.65f,1f)})}
+    val theme=remember(data.skin,data.version) { abAppearanceTheme(prefs,data.skin) }
     val baseDensity=androidx.compose.ui.platform.LocalDensity.current
     val textScale=prefs.getFloat("appearance_text_scale",1f).coerceIn(.85f,1.5f)
     val readableDensity=remember(baseDensity,textScale){androidx.compose.ui.unit.Density(baseDensity.density,baseDensity.fontScale*textScale)}
@@ -83,8 +82,28 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     }
     val catalogueWork=androidx.compose.runtime.rememberCoroutineScope()
     val housekeepingContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val discoverySources=if(data.searchSource.isBlank())AbBookSources.enabled(prefs) else listOf(data.searchSource)
-    val discoveryOrder=remember(discoverySources){AbSearchTiming.order(housekeepingContext,discoverySources)}
+    var discoverySources by remember(prefs){mutableStateOf(abDiscoverySources(prefs))}
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,name ->
+            if(name=="search_enabled_sources") discoverySources=abDiscoverySources(prefs)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val discoveryOrder=remember(discoverySources,catalogueAttempt){AbSearchTiming.order(housekeepingContext,discoverySources)}
+    val homeVisible=foreground && data.page==AppPage.SEARCH && !data.searchActive &&
+        data.onlineBook==null && data.results.isEmpty() && !data.searching && !data.cycleBrowsing
+    var lastCatalogueStart by remember { mutableStateOf(0L) }
+    LaunchedEffect(homeVisible,catalogueRequested,discoverySources) {
+        if(homeVisible && catalogueRequested) {
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(lastCatalogueStart==0L || now-lastCatalogueStart>=15*60*1000L) {
+                catalogue=emptyMap()
+                catalogueAttempt++
+                lastCatalogueStart=now
+            }
+        }
+    }
     LaunchedEffect(housekeepingContext,discoverySources,catalogueRequested,catalogueAttempt) {
         if(catalogueRequested)AbDiscoveryDiagnostics.begin(housekeepingContext,discoverySources)
     }
@@ -97,9 +116,8 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         if(!data.searching)AbLibraryHousekeeping.request(housekeepingContext)
     }
     // The loader is independent of lazy-list item visibility and scrolling.
-    if(foreground && catalogueReady && catalogueRequested && data.page==AppPage.SEARCH && !data.searchActive &&
-        data.onlineBook==null && data.results.isEmpty() && !data.searching && !data.cycleBrowsing) {
-        key(browserGeneration,data.searchSource) {AbDiscoveryLoaders(catalogue,
+    if(homeVisible && catalogueReady && catalogueRequested) {
+        key(browserGeneration,catalogueAttempt,discoverySources) {AbDiscoveryLoaders(catalogue,
             discoveryOrder) {site,result ->
             AbDiscoveryDiagnostics.record(housekeepingContext,site,result)
             result.books.forEach {abRememberCatalog(prefs,it)}
@@ -133,7 +151,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         AbThemeBackdrop(theme,data.backgroundUri,Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AbPageTurn(data.page,actions.navigate,Modifier.weight(1f).fillMaxWidth(),
-                sheetColor=if(theme.light)Color(0xffe3edf1) else Color(0xffa7c4d0)) { shownPage ->
+                sheetColor=if(theme.id==HolidayAppearance.ID)Color(0xffd5a862) else if(theme.light)Color(0xffe3edf1) else Color(0xffa7c4d0)) { shownPage ->
                 Box(Modifier.fillMaxSize().background(theme.background)) {
                     AbThemeBackdrop(theme,data.backgroundUri,Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize()) {
@@ -141,7 +159,11 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
                 Row(Modifier.fillMaxWidth().padding(start=20.dp,end=10.dp,top=8.dp,bottom=4.dp),
                     verticalAlignment=Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).clickable(onClick=actions.home),verticalAlignment=Alignment.CenterVertically) {
-                        Text(AB_PRODUCT_NAME,color=theme.text,fontSize=23.sp,fontWeight=FontWeight.Bold)
+                        if(theme.id==HolidayAppearance.ID)AbHolidayIcon(AbIcon.BOOKS,
+                            Modifier.padding(end=8.dp).size(28.dp))
+                        Text(AB_PRODUCT_NAME,color=if(theme.id==HolidayAppearance.ID)theme.accent else theme.text,
+                            fontFamily=if(theme.id==HolidayAppearance.ID)androidx.compose.ui.text.font.FontFamily.Serif else null,
+                            fontSize=23.sp,fontWeight=FontWeight.Bold)
                     }
                     Box {
                         val activeDownloads=data.downloads.count{it.state==TrackState.DOWNLOADING}
@@ -157,7 +179,9 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
                 when(shownPage) {
                     AppPage.SEARCH -> AbSearchScreen(data,actions,sync.books.value,prefs,theme,
                         onMenu={menuBook=it},catalogue=catalogue,catalogueRequested=catalogueRequested,
-                        onLoadCatalogue={catalogue=emptyMap();catalogueAttempt++;catalogueRequested=true},cachedCatalogue=cachedCatalogue)
+                        onLoadCatalogue={catalogue=emptyMap();catalogueAttempt++;catalogueRequested=true
+                            lastCatalogueStart=android.os.SystemClock.elapsedRealtime()},
+                        cachedCatalogue=cachedCatalogue,discoverySources=discoverySources)
                     AppPage.LIBRARY -> AbLibraryScreen(data,actions,sync,prefs,theme,
                         onMenu={menuBook=it},onAccess={libraryAccess=true})
                     AppPage.COLLECTIONS -> AbCollectionsScreen(data,actions,sync.books.value,prefs,theme)

@@ -34,6 +34,13 @@ public class SharedAudioRulesTest {
         assertNotEquals(SharedAudioRules.bundle(Arrays.asList(a)),SharedAudioRules.bundle(Arrays.asList(a,a)));
         for(List<String> rows:Arrays.asList(Collections.<String>emptyList(),Arrays.asList("bad"),Collections.nCopies(129,a)))try{SharedAudioRules.bundle(rows);fail();}catch(IllegalArgumentException expected){}
     }
+    @Test public void torrentOnlyImportSupportsFiveThousandChapters() {
+        String hash=ChapterIdentity.hash("audio");
+        assertTrue(SharedAudioRules.filename(4999,"Глава","mp3",true).startsWith("5000 - "));
+        assertNotNull(SharedAudioRules.bundle(Collections.nCopies(5000,hash),true));
+        try{SharedAudioRules.filename(5000,"Глава","mp3",true);fail();}catch(IllegalArgumentException expected){}
+        try{SharedAudioRules.bundle(Collections.nCopies(5001,hash),true);fail();}catch(IllegalArgumentException expected){}
+    }
     @Test public void actualAudioFormatDeterminesSuffixNotSharedFilename() {
         assertEquals("mp3",SharedAudioRules.extension(new byte[12],"audio/mpeg"));
         assertEquals("m4a",SharedAudioRules.extension("0000ftypM4A ".getBytes(StandardCharsets.US_ASCII),"audio/mp4a-latm"));
