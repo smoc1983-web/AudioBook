@@ -84,7 +84,11 @@ internal val AbGlassThemes = listOf(
     AbTheme(10,"Графит · без свечения",false,
         Color(0xFF101214),Color(0xFF1D2226),Color(0xFF252C31),Color(0xFF81E0C0),
         Color(0xFFF4F7F9),Color(0xFFCED6DC),Color(0xFF56646C),
-        Color(0xFF215947),Color.White,Color(0xFF81E0C0),0,flat=true)
+        Color(0xFF215947),Color.White,Color(0xFF81E0C0),0,flat=true),
+    AbTheme(HolidayAppearance.ID,"Новогодний камин",false,
+        Color(0xFF09170F),Color(0xDF10291D),Color(0xEB243628),Color(0xFFFFD88B),
+        Color(0xFFFFF5E3),Color(0xFFE7D2AF),Color(0xFFC39148),
+        Color(0xFF861D21),Color(0xFFFFE9B4),Color(0xFFFFAA45),R.drawable.ab_holiday_backdrop)
 )
 
 internal fun abTheme(skin: Int): AbTheme = AbGlassThemes.firstOrNull {it.id==skin} ?: AbGlassThemes[1]
@@ -94,7 +98,7 @@ internal fun abAppearanceTheme(prefs: android.content.SharedPreferences, skin: I
         cardOpacity=prefs.getFloat("appearance_card_opacity",-1f).let { if(it < 0f) -1f else it.coerceIn(.65f,1f) })
 
 internal fun abReadGlassSkin(prefs: android.content.SharedPreferences): Int {
-    if(prefs.contains("glass_theme"))return prefs.getInt("glass_theme",2).takeIf {it in 1..10} ?: 2
+    if(prefs.contains("glass_theme"))return prefs.getInt("glass_theme",2).takeIf {it in 1..HolidayAppearance.ID} ?: 2
     // Preserve light/dark preference when retiring the old theme collection.
     return when(prefs.getInt("app_skin",1)) {4->1;2,5->5;3->3;else->2}
 }
@@ -109,7 +113,8 @@ internal fun Modifier.abGlass(theme: AbTheme, radius: Int = 18, field: Boolean =
         return this.clip(shape).background(base.copy(alpha=if(opaque)1f else if(theme.cardOpacity>=0)theme.cardOpacity else 1f))
             .border(1.dp,if(selected)theme.accent else theme.border.copy(alpha=.45f),shape)
     }
-    val black=theme.id>=6
+    val holiday=theme.id==HolidayAppearance.ID
+    val black=theme.id in 6..9
     return this.shadow(if(raised) 7.dp else 0.dp,shape,clip=false).drawWithCache {
         val corner=CornerRadius(radius.dp.toPx())
         val halo=theme.accent
@@ -124,13 +129,19 @@ internal fun Modifier.abGlass(theme: AbTheme, radius: Int = 18, field: Boolean =
     }.clip(shape).drawWithCache {
         val base=if(primary)theme.primary else if(field)theme.field else theme.panel
         val fill=if(opaque)base.copy(alpha=1f) else if(theme.cardOpacity>=0)base.copy(alpha=theme.cardOpacity) else base
-        val surface=Brush.verticalGradient(listOf(fill,
+        val surface=if(holiday)Brush.verticalGradient(listOf(
+            if(primary)Color(0xFFB3432C) else fill,
+            if(primary)Color(0xFF671619) else Color(0xEC101C16),
+            if(primary)Color(0xFF3D0C10) else Color(0xD92C170E)))
+            else Brush.verticalGradient(listOf(fill,
             fill.copy(alpha=if(opaque)1f else (fill.alpha-.025f).coerceAtLeast(if(theme.cardOpacity<0).86f else .60f)),fill))
         val sheen=Brush.verticalGradient(
             0f to Color.White.copy(alpha=if(black).12f else if(primary).30f else if(theme.light).60f else .25f),
             .30f to Color.Transparent,.70f to Color.Transparent,
             1f to theme.reflection.copy(alpha=if(black).08f else if(primary).28f else .24f))
-        val edge=Brush.linearGradient(listOf(
+        val edge=if(holiday)Brush.linearGradient(listOf(
+            Color(0xFFFFF0B7),Color(0xFFDAA14E),Color(0xFF865220),Color(0xFFFFD58C)))
+            else Brush.linearGradient(listOf(
             Color.White.copy(alpha=if(black).50f else .96f),theme.accent.copy(alpha=if(selected).95f else if(black).30f else .60f),
             theme.reflection.copy(alpha=if(black).42f else .96f)))
         val glow=Brush.radialGradient(listOf(theme.reflection.copy(alpha=if(black) {if(primary || selected).22f else .08f} else if(primary || selected).72f else .48f),Color.Transparent),
@@ -153,13 +164,16 @@ internal fun Modifier.abGlass(theme: AbTheme, radius: Int = 18, field: Boolean =
 
 @Composable
 internal fun AbThemeBackdrop(theme: AbTheme, uri: String?, modifier: Modifier = Modifier) {
-    val custom=uri!=null
+    val holiday=theme.id==HolidayAppearance.ID
+    val custom=uri!=null && !holiday
     Box(modifier.background(theme.background)) {
-        if(theme.image!=0 || uri!=null)AbBackgroundImage(theme.image,uri,Modifier.fillMaxSize())
+        if(holiday) Image(androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_backdrop),null,
+            contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize())
+        else if(theme.image!=0 || uri!=null)AbBackgroundImage(theme.image,uri,Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-            theme.background.copy(alpha=if(custom).38f else .20f),
-            theme.background.copy(alpha=if(custom).24f else .06f),
-            theme.background.copy(alpha=if(custom).42f else .24f)))))
+            theme.background.copy(alpha=if(holiday).08f else if(custom).38f else .20f),
+            theme.background.copy(alpha=if(holiday).02f else if(custom).24f else .06f),
+            theme.background.copy(alpha=if(holiday).18f else if(custom).42f else .24f)))))
         if(theme.dim>0f)Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=theme.dim)))
     }
 }

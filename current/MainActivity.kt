@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AbCrashReport.install(this)
         super.onCreate(savedInstanceState)
+        HolidayAppearance.applyOnce(this)
         AbWidgetRoutes.accept(if(savedInstanceState==null)intent else null)
         AbContinuationAlerts.accept(this,if(savedInstanceState==null)intent else null)
         // Rotate/recreate the activity without replaying the launch animation.
@@ -125,7 +126,7 @@ class MainActivity : ComponentActivity() {
             setContentView(android.widget.FrameLayout(this).apply {
                 setBackgroundColor(theme.background.toArgb())
                 addView(android.widget.ImageView(context).apply {
-                    setImageResource(R.drawable.ab_launcher_foreground)
+                    setImageResource(if(theme.id==HolidayAppearance.ID) R.drawable.ab_holiday_launcher else R.drawable.ab_launcher_foreground)
                     contentDescription = AB_PRODUCT_NAME
                 }, android.widget.FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
             })
