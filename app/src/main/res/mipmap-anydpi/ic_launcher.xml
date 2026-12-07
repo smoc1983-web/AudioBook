@@ -1,4 +1,1 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/ab_launcher_background"/>
-    <item android:drawable="@drawable/ab_launcher_foreground" android:width="108dp" android:height="108dp" android:gravity="center"/>
-</layer-list>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ab_holiday_launcher" android:gravity="fill"/>

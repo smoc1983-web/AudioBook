@@ -309,13 +309,22 @@ internal fun AbSettingsDialog(data: AbScreenData,prefs: android.content.SharedPr
             Text("Выберите тему. «Графит» — без свечения и световых бликов.",color=theme.muted,fontSize=12.sp)
             AbReadabilityPanel(prefs,theme)
             AbThemePicker(data.skin,actions.skin)
+            if(theme.id==HolidayAppearance.ID) {
+                val previous=prefs.getInt(HolidayAppearance.PREVIOUS,2).coerceIn(1,10)
+                AbButton("Вернуть прежнюю тему · "+abTheme(previous).name,theme){actions.skin(previous)}
+            }
             AbHeading("Фон",theme)
-            Text(if(data.backgroundUri==null) "Стандартный фон · ${theme.name}" else "Выбран фон из галереи",
+            Text(if(theme.id==HolidayAppearance.ID) "Праздничный фон · Новогодний камин"
+                else if(data.backgroundUri==null) "Стандартный фон · ${theme.name}" else "Выбран фон из галереи",
                 color=theme.muted,fontSize=12.sp)
-            Text("Можно менять тему и фон независимо. При выборе другой темы ваш фон сохранится.",
+            if(theme.id!=HolidayAppearance.ID)Text("Можно менять тему и фон независимо. При выборе другой темы ваш фон сохранится.",
                 color=theme.muted,fontSize=12.sp,lineHeight=18.sp)
-            AbButton("Выбрать фон из галереи",theme,onClick=actions.chooseBackground)
-            if(data.backgroundUri!=null) AbButton("Вернуть фон темы",theme,onClick=actions.clearBackground)
+            if(theme.id==HolidayAppearance.ID)
+                Text("Ваш прежний фон сохранён и снова будет виден после выбора другой темы.",color=theme.muted,fontSize=12.sp)
+            else {
+                AbButton("Выбрать фон из галереи",theme,onClick=actions.chooseBackground)
+                if(data.backgroundUri!=null) AbButton("Вернуть фон темы",theme,onClick=actions.clearBackground)
+            }
         }
         if(section==AbSettingsSection.CONTINUATIONS) {AbContinuationSettings(theme) {ref -> dismiss();actions.openRef(ref)}}
         if(section==AbSettingsSection.WIDGETS) {AbWidgetSettings(theme)}
@@ -359,8 +368,13 @@ private fun AbThemePicker(selected: Int, onSelect: (Int)->Unit) {
             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(
                 listOf(candidate.background,candidate.primary,candidate.reflection)))) {
+                if(candidate.id==HolidayAppearance.ID)androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_launcher),null,
+                    modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                else {
                 Box(Modifier.align(Alignment.Center).size(31.dp,21.dp).abGlass(candidate,6,field=true))
                 Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(10.dp).clip(CircleShape).background(candidate.accent))
+                }
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(candidate.name,color=candidate.text,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=2)

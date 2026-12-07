@@ -289,11 +289,14 @@ private fun AbPlayerTransport(state:ServicePlaybackState,prefs:android.content.S
         AbIconButton(AbIcon.PREVIOUS,"Предыдущая глава",theme,enabled=state.trackIndex>0) {
             PlaybackService.command(context,PlaybackService.ACTION_PREVIOUS)
         }
-        Box(Modifier.padding(horizontal=8.dp).size(64.dp).clip(RoundedCornerShape(32.dp)).background(theme.primary)
-            .border(1.dp,theme.accent,RoundedCornerShape(32.dp))
+        Box(Modifier.padding(horizontal=8.dp).size(64.dp).then(
+            if(theme.id==HolidayAppearance.ID)Modifier.abGlass(theme,32,primary=true,selected=true,raised=true)
+            else Modifier.clip(RoundedCornerShape(32.dp)).background(theme.primary)
+                .border(1.dp,theme.accent,RoundedCornerShape(32.dp)))
             .semantics{contentDescription=if(state.isPlaying)"Пауза" else "Продолжить";role=androidx.compose.ui.semantics.Role.Button}
             .clickable{PlaybackService.command(context,PlaybackService.ACTION_TOGGLE)},contentAlignment=Alignment.Center) {
             if(state.isLoading)androidx.compose.material3.CircularProgressIndicator(Modifier.size(27.dp),color=theme.onAccent,strokeWidth=2.dp)
+            else if(theme.id==HolidayAppearance.ID)AbHolidayIcon(if(state.isPlaying)AbIcon.PAUSE else AbIcon.PLAY,Modifier.size(56.dp))
             else AbIcon(if(state.isPlaying)AbIcon.PAUSE else AbIcon.PLAY,theme.onAccent,Modifier.size(30.dp))
         }
         AbIconButton(AbIcon.NEXT,"Следующая глава",theme,enabled=state.trackIndex<state.tracks.lastIndex) {

@@ -30,6 +30,7 @@ import kotlinx.coroutines.*
 class TorrentActivity: ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        HolidayAppearance.applyOnce(this)
         setContent {
             val prefs = remember { getSharedPreferences("audiobook_downloader",0) }
             val theme = remember { abAppearanceTheme(prefs) }

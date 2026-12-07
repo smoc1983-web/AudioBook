@@ -46,9 +46,13 @@ internal fun BookBindingSplash(theme: AbTheme, onFinished: () -> Unit) {
         Modifier.fillMaxSize().background(theme.background),
         contentAlignment = Alignment.Center
     ) {
+        if(theme.id==HolidayAppearance.ID)AbThemeBackdrop(theme,null,Modifier.fillMaxSize())
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            BookBindingArtwork(theme) { opening.value }
-            Text("Audiobook", color = theme.text, fontSize = 24.sp)
+            if(theme.id==HolidayAppearance.ID) androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_launcher),null,
+                Modifier.widthIn(max=140.dp).fillMaxWidth(.65f).height(140.dp))
+            else BookBindingArtwork(theme) { opening.value }
+            Text("Audiobook", color = if(theme.id==HolidayAppearance.ID)theme.accent else theme.text, fontSize = 24.sp)
         }
     }
 }

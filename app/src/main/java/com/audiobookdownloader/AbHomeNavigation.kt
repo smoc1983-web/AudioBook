@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -150,7 +151,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         AbThemeBackdrop(theme,data.backgroundUri,Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AbPageTurn(data.page,actions.navigate,Modifier.weight(1f).fillMaxWidth(),
-                sheetColor=if(theme.light)Color(0xffe3edf1) else Color(0xffa7c4d0)) { shownPage ->
+                sheetColor=if(theme.id==HolidayAppearance.ID)Color(0xffd5a862) else if(theme.light)Color(0xffe3edf1) else Color(0xffa7c4d0)) { shownPage ->
                 Box(Modifier.fillMaxSize().background(theme.background)) {
                     AbThemeBackdrop(theme,data.backgroundUri,Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize()) {
@@ -158,7 +159,11 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
                 Row(Modifier.fillMaxWidth().padding(start=20.dp,end=10.dp,top=8.dp,bottom=4.dp),
                     verticalAlignment=Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).clickable(onClick=actions.home),verticalAlignment=Alignment.CenterVertically) {
-                        Text(AB_PRODUCT_NAME,color=theme.text,fontSize=23.sp,fontWeight=FontWeight.Bold)
+                        if(theme.id==HolidayAppearance.ID)AbHolidayIcon(AbIcon.BOOKS,
+                            Modifier.padding(end=8.dp).size(28.dp))
+                        Text(AB_PRODUCT_NAME,color=if(theme.id==HolidayAppearance.ID)theme.accent else theme.text,
+                            fontFamily=if(theme.id==HolidayAppearance.ID)androidx.compose.ui.text.font.FontFamily.Serif else null,
+                            fontSize=23.sp,fontWeight=FontWeight.Bold)
                     }
                     Box {
                         val activeDownloads=data.downloads.count{it.state==TrackState.DOWNLOADING}
