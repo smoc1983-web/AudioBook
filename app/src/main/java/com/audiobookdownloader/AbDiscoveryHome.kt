@@ -96,7 +96,7 @@ internal fun abDiscoverySources(prefs:android.content.SharedPreferences):List<St
     AbBookSources.enabled(prefs).distinct()
 
 internal fun abDiscoveryPending(reports:Map<String,SiteSearchResult>,sources:List<String>):List<String> =
-    sources.distinct().filterNot { it in reports }.take(3)
+    sources.distinct().filterNot { it in reports }.take(2)
 
 /** Interleave sources so a large catalogue cannot hide every other site's cards. */
 internal fun abDiscoveryCards(available:Map<String,SiteSearchResult>,sources:List<String>):List<BookLink> {
@@ -108,11 +108,12 @@ internal fun abDiscoveryCards(available:Map<String,SiteSearchResult>,sources:Lis
 
 @Composable
 internal fun AbDiscoveryLoaders(reports:Map<String,SiteSearchResult>,sources:List<String> = AbBookSources.searchOrder,
+    navigate:(android.webkit.WebView,String)->Unit={web,address->web.loadUrl(address)},
     onResult:(String,SiteSearchResult)->Unit) {
     val latestResult by androidx.compose.runtime.rememberUpdatedState(onResult)
     Box(Modifier.fillMaxWidth().height(1.dp).clipToBounds()) {
         // A slow or unreachable source must not block other catalogues.
-        // Keep only three browsers alive, independently of the visible scroll position.
+        // Limit renderer pressure after the native Chromium crash; at most two browsers.
         abDiscoveryPending(reports,sources).forEach { site -> key(site) {
             var delivered by remember { androidx.compose.runtime.mutableStateOf(false) }
             fun deliver(result:SiteSearchResult) {
@@ -125,7 +126,7 @@ internal fun AbDiscoveryLoaders(reports:Map<String,SiteSearchResult>,sources:Lis
             if(!delivered) HiddenBookWebView(onFailure={
                 deliver(SiteSearchResult(emptyList(),it))
             }) {web ->
-                AbHomeTask(web,AbBookSources.home(site)) {deliver(it)}
+                AbHomeTask(web,AbBookSources.home(site),navigate) {deliver(it)}
             }
         } }
     }

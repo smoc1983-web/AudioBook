@@ -26,7 +26,7 @@ class DiscoveryHomeTest {
             assertEquals(setOf("Bookinfo","Книгоблуд"),sources.toSet())
             assertEquals(listOf("Книгоблуд"),abDiscoveryPending(
                 mapOf("Bookinfo" to SiteSearchResult(emptyList(),"timeout")),sources))
-            assertEquals(3,abDiscoveryPending(emptyMap(),AbBookSources.searchOrder).size)
+            assertEquals(2,abDiscoveryPending(emptyMap(),AbBookSources.searchOrder).size)
         }finally{prefs.edit().clear().commit()}
     }
     @Test fun homeCardsIncludeOtherSitesEvenWithLargeFirstCatalogue(){
@@ -37,6 +37,29 @@ class DiscoveryHomeTest {
             sources[1] to SiteSearchResult(listOf(other))),sources)
         assertTrue(cards.any{it.url==other.url})
         assertTrue(cards.size<=18)
+    }
+    @Test(timeout=90000) fun actualParallelCataloguesFinishAndAdvanceAfterEmptySite(){
+        val sites=listOf("Bookinfo","Книгоблуд",AbBookSources.AUDIO_ONLINE)
+        var reports by mutableStateOf<Map<String,SiteSearchResult>>(emptyMap())
+        val navigated=mutableListOf<String>()
+        compose.setContent {
+            AbDiscoveryLoaders(reports,sites,navigate={web,home->
+                navigated.add(home)
+                val html=when(home){
+                    AbBookSources.home("Bookinfo")->"""<html><body><main><article class="book-card"><h2><a href="https://bookinfo.net/fiction/qa/fixture">Контрольная книга каталога</a></h2></article></main></body></html>"""
+                    AbBookSources.home(AbBookSources.AUDIO_ONLINE)->"""<html><body><main><article class="shortstory"><h2><a href="https://audiokniga-online.ru/1234-test.html">Контрольная аудиокнига</a></h2></article></main></body></html>"""
+                    else->"<html><body>Нет карточек</body></html>"
+                }
+                web.loadDataWithBaseURL(home,html,"text/html","UTF-8",null)
+            }){site,result->reports=reports+(site to result)}
+        }
+        compose.waitUntil(75000){reports.size==sites.size}
+        compose.runOnIdle {
+            assertEquals(sites.map{AbBookSources.home(it)}.toSet(),navigated.toSet())
+            assertEquals(3,navigated.size)
+            assertTrue(reports.getValue("Bookinfo").books.isNotEmpty())
+            assertTrue(reports.getValue("Книгоблуд").books.isEmpty())
+        }
     }
     @Test fun failedRefreshKeepsStoredCardsAndOffersRetry(){
         val site="Bookinfo"
