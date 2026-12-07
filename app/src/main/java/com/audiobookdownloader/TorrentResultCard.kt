@@ -52,6 +52,9 @@ internal fun TorrentResultCard(book: RutorBook, expanded: Boolean, contents: Tor
         Row(Modifier.fillMaxWidth().semantics { stateDescription = if(expanded) "Развёрнуто" else "Свёрнуто" }
             .clickable(role=Role.Button, onClickLabel=if(expanded) "Свернуть файлы" else "Показать файлы", onClick=toggle)
             .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+            AbCover(book.name,null,BookRef(book.name,book.page,""),theme,
+                Modifier.width(64.dp).height(90.dp),describe=false)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(book.name,color=theme.text,fontWeight=FontWeight.SemiBold)
                 Text(book.size + " · раздают " + book.seeds,color=theme.muted,fontSize=13.sp)

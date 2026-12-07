@@ -170,6 +170,13 @@ class TorrentEngineTest {
         assertTrue(runCatching { TorrentJobs.selectionKey(hash,setOf("../track.wav")) }.isFailure)
     }
 
+    @Test fun rutorCoverUsesDetailImageAndRejectsBranding() {
+        val page = "https://rutor.info/torrent/42/book"
+        val html = """<img src="/logo.png"><table id="details"><tr><td><img src="/avatar.png"><img data-src="//images.example.org/cover.jpg" src="/placeholder.png"></td></tr></table>"""
+        assertEquals("https://images.example.org/cover.jpg",RutorCatalog.coverFromPage(html,page))
+        assertEquals("",RutorCatalog.coverFromPage("<img src='/logo.png'>",page))
+    }
+
     @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {
         val raw = metadata("Book",wav(),ByteArray(17000))
         val hash = TorrentInfo(raw).infoHash().toHex()
