@@ -88,7 +88,7 @@ internal val AbGlassThemes = listOf(
     AbTheme(HolidayAppearance.ID,"Новогодний камин",false,
         Color(0xFF09170F),Color(0xDF10291D),Color(0xEB243628),Color(0xFFFFD88B),
         Color(0xFFFFF5E3),Color(0xFFE7D2AF),Color(0xFFC39148),
-        Color(0xFF861D21),Color(0xFFFFE9B4),Color(0xFFFFAA45),R.drawable.ab_holiday_backdrop)
+        Color(0xFF861D21),Color(0xFFFFE9B4),Color(0xFFFFAA45),R.drawable.ab_holiday_backdrop_hd)
 )
 
 internal fun abTheme(skin: Int): AbTheme = AbGlassThemes.firstOrNull {it.id==skin} ?: AbGlassThemes[1]
@@ -119,7 +119,7 @@ internal fun Modifier.abGlass(theme: AbTheme, radius: Int = 18, field: Boolean =
         val corner=CornerRadius(radius.dp.toPx())
         val halo=theme.accent
         onDrawBehind {
-            if(size.width>0f && size.height>0f) {
+            if(size.width>0f && size.height>0f && !holiday) {
                 drawRoundRect(halo.copy(alpha=if(black) {if(selected || primary).10f else .025f} else if(selected || primary).18f else .10f),
                     cornerRadius=corner,style=Stroke(8.dp.toPx()))
                 drawRoundRect(halo.copy(alpha=if(black) {if(selected || primary).22f else .06f} else if(selected || primary).30f else .18f),
@@ -136,19 +136,19 @@ internal fun Modifier.abGlass(theme: AbTheme, radius: Int = 18, field: Boolean =
             else Brush.verticalGradient(listOf(fill,
             fill.copy(alpha=if(opaque)1f else (fill.alpha-.025f).coerceAtLeast(if(theme.cardOpacity<0).86f else .60f)),fill))
         val sheen=Brush.verticalGradient(
-            0f to Color.White.copy(alpha=if(black).12f else if(primary).30f else if(theme.light).60f else .25f),
+            0f to Color.White.copy(alpha=if(holiday).10f else if(black).12f else if(primary).30f else if(theme.light).60f else .25f),
             .30f to Color.Transparent,.70f to Color.Transparent,
-            1f to theme.reflection.copy(alpha=if(black).08f else if(primary).28f else .24f))
+            1f to theme.reflection.copy(alpha=if(holiday).09f else if(black).08f else if(primary).28f else .24f))
         val edge=if(holiday)Brush.linearGradient(listOf(
             Color(0xFFFFF0B7),Color(0xFFDAA14E),Color(0xFF865220),Color(0xFFFFD58C)))
             else Brush.linearGradient(listOf(
             Color.White.copy(alpha=if(black).50f else .96f),theme.accent.copy(alpha=if(selected).95f else if(black).30f else .60f),
             theme.reflection.copy(alpha=if(black).42f else .96f)))
-        val glow=Brush.radialGradient(listOf(theme.reflection.copy(alpha=if(black) {if(primary || selected).22f else .08f} else if(primary || selected).72f else .48f),Color.Transparent),
+        val glow=Brush.radialGradient(listOf(theme.reflection.copy(alpha=if(holiday) {if(primary || selected).20f else .09f} else if(black) {if(primary || selected).22f else .08f} else if(primary || selected).72f else .48f),Color.Transparent),
             center=Offset(size.width*1.04f,size.height*.70f),radius=maxOf(size.width*.24f,size.height*.75f,1f))
-        val light=Brush.radialGradient(listOf(Color.White.copy(alpha=if(theme.light).60f else if(black).08f else .20f),Color.Transparent),
+        val light=Brush.radialGradient(listOf(Color.White.copy(alpha=if(holiday).07f else if(theme.light).60f else if(black).08f else .20f),Color.Transparent),
             center=Offset(-size.width*.08f,0f),radius=maxOf(size.width*.33f,1f))
-        val stroke=1.4.dp.toPx()
+        val stroke=(if(holiday)1.dp else 1.4.dp).toPx()
         val corner=(radius.dp.toPx()-stroke/2).coerceAtLeast(0f)
         onDrawBehind {
             drawRect(surface)
@@ -167,7 +167,7 @@ internal fun AbThemeBackdrop(theme: AbTheme, uri: String?, modifier: Modifier = 
     val holiday=theme.id==HolidayAppearance.ID
     val custom=uri!=null && !holiday
     Box(modifier.background(theme.background)) {
-        if(holiday) Image(androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_backdrop),null,
+        if(holiday) Image(androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_backdrop_hd),null,
             contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize())
         else if(theme.image!=0 || uri!=null)AbBackgroundImage(theme.image,uri,Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(

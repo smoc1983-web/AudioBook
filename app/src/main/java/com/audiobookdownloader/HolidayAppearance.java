@@ -30,7 +30,7 @@ final class HolidayAppearance {
         android.widget.FrameLayout frame=new android.widget.FrameLayout(activity);
         frame.setBackgroundColor(0xff09170f);
         android.widget.ImageView picture=new android.widget.ImageView(activity);
-        picture.setImageResource(R.drawable.ab_holiday_backdrop);
+        picture.setImageResource(R.drawable.ab_holiday_backdrop_hd);
         picture.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         picture.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         frame.addView(picture,new android.widget.FrameLayout.LayoutParams(-1,-1));
