@@ -369,7 +369,7 @@ private fun AbThemePicker(selected: Int, onSelect: (Int)->Unit) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(
                 listOf(candidate.background,candidate.primary,candidate.reflection)))) {
                 if(candidate.id==HolidayAppearance.ID)androidx.compose.foundation.Image(
-                    androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_launcher),null,
+                    androidx.compose.ui.res.painterResource(R.drawable.ab_holiday_launcher_hd),null,
                     modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
                 else {
                 Box(Modifier.align(Alignment.Center).size(31.dp,21.dp).abGlass(candidate,6,field=true))

@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
             setContentView(android.widget.FrameLayout(this).apply {
                 setBackgroundColor(theme.background.toArgb())
                 addView(android.widget.ImageView(context).apply {
-                    setImageResource(if(theme.id==HolidayAppearance.ID) R.drawable.ab_holiday_launcher else R.drawable.ab_launcher_foreground)
+                    setImageResource(if(theme.id==HolidayAppearance.ID) R.drawable.ab_holiday_launcher_hd else R.drawable.ab_launcher_foreground)
                     contentDescription = AB_PRODUCT_NAME
                 }, android.widget.FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
             })

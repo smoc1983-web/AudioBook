@@ -1,7 +1,9 @@
 package com.audiobookdownloader
 
 import android.content.Context
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.VectorDrawable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,13 +41,23 @@ class HolidayAppearanceTest {
     }
 
     @Test fun bundledArtworkAndActualNavigationRender() {
-        val icon=BitmapFactory.decodeResource(context.resources,R.drawable.ab_holiday_icons)
-        val backdrop=BitmapFactory.decodeResource(context.resources,R.drawable.ab_holiday_backdrop)
-        val launcher=BitmapFactory.decodeResource(context.resources,R.drawable.ab_holiday_launcher)
-        assertEquals(240,icon.width);assertEquals(48,icon.height)
-        assertEquals(240,backdrop.width);assertEquals(480,backdrop.height)
-        assertEquals(80,launcher.width);assertEquals(80,launcher.height)
-        icon.recycle();backdrop.recycle();launcher.recycle()
+        val icons=listOf(AbIcon.SEARCH,AbIcon.BOOKS,AbIcon.PLAY,AbIcon.COLLECTIONS,AbIcon.SETTINGS)
+        val resources=icons.map(::abHolidayIconResource)+R.drawable.ab_holiday_launcher_hd+R.drawable.ab_holiday_backdrop_hd
+        assertEquals(7,resources.distinct().size)
+        for(resource in resources) {
+            val drawable=context.getDrawable(resource)
+            assertTrue("Artwork must be vector, never a small stretched bitmap",drawable is VectorDrawable)
+            val wallpaper=resource==R.drawable.ab_holiday_backdrop_hd
+            val width=if(wallpaper)1080 else 432
+            val height=if(wallpaper)2340 else 432
+            val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+            drawable!!.setBounds(0,0,width,height)
+            drawable.draw(Canvas(bitmap))
+            assertTrue("Artwork must not be blank",android.graphics.Color.alpha(bitmap.getPixel(width/2,height/2))>0)
+            TestBitmapExports.write(context,bitmap,context.resources.getResourceEntryName(resource)+".png")
+            bitmap.recycle()
+        }
+        assertNotNull(context.getDrawable(R.mipmap.ic_launcher))
         var settings=0
         compose.setContent {
             var page by remember{mutableStateOf(AppPage.SEARCH)}
