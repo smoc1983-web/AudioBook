@@ -14,9 +14,9 @@ public final class PreviewUpdateRules {
     public static final String PACKAGE=BuildConfig.APPLICATION_ID;
     static final String ARM64_APK=BuildConfig.UPDATE_APK.replace(".apk","-arm64-v8a.apk");
     static final String ARM64_METADATA=BuildConfig.UPDATE_METADATA.replace("-update.json","-arm64-v8a-update.json");
-    static boolean testChannel(){return "test-v".equals(BuildConfig.UPDATE_PREFIX)||"preview-v".equals(BuildConfig.UPDATE_PREFIX);}
-    static boolean prefersArm64(String[] abis){return testChannel() && abis!=null && abis.length>0 && "arm64-v8a".equals(abis[0]);}
-    static boolean validApk(String name){return BuildConfig.UPDATE_APK.equals(name)||(testChannel()&&ARM64_APK.equals(name));}
+    static boolean supportsArm64Channel(){return "test-v".equals(BuildConfig.UPDATE_PREFIX)||"preview-v".equals(BuildConfig.UPDATE_PREFIX);}
+    static boolean prefersArm64(String[] abis){return supportsArm64Channel() && abis!=null && abis.length>0 && "arm64-v8a".equals(abis[0]);}
+    static boolean validApk(String name){return BuildConfig.UPDATE_APK.equals(name)||(supportsArm64Channel()&&ARM64_APK.equals(name));}
     public static final long MAX_APK=200L*1024*1024;
     private static final String ROOT=BuildConfig.UPDATE_ORIGIN+BuildConfig.UPDATE_REPOSITORY;
     public static final String FEED=ROOT+"/releases.atom";
@@ -55,7 +55,7 @@ public final class PreviewUpdateRules {
     }
     public static String assetUrl(String tag,String name)throws IOException {
         tagCode(tag);
-        if(!BuildConfig.UPDATE_METADATA.equals(name)&&!validApk(name)&&!(testChannel()&&ARM64_METADATA.equals(name)))throw new IOException("Неверное имя файла обновления");
+        if(!BuildConfig.UPDATE_METADATA.equals(name)&&!validApk(name)&&!(supportsArm64Channel()&&ARM64_METADATA.equals(name)))throw new IOException("Неверное имя файла обновления");
         return ROOT+"/releases/download/"+tag+"/"+name;
     }
     /** Atom includes public prereleases, unlike /releases/latest, and requires no API token/quota. */

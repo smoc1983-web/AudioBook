@@ -5,7 +5,7 @@ public class GitHubReleaseCatalogTest {
  static JSONObject asset(String name,String text,long id)throws Exception{return new JSONObject().put("id",id).put("state","uploaded").put("name",name).put("size",text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).put("digest","sha256:"+PreviewUpdateRules.sha256(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("browser_download_url",PreviewUpdateRules.assetUrl(TAG,name));}
  static JSONObject release()throws Exception{return new JSONObject().put("id",42).put("tag_name",TAG).put("draft",false).put("prerelease",false).put("html_url",PreviewUpdateRulesTest.link(TAG)).put("assets",new JSONArray().put(asset(BuildConfig.UPDATE_METADATA,PreviewUpdateRulesTest.valid().toString(),1)).put(asset(BuildConfig.UPDATE_APK,"abc",2)));}
  @Test public void arm64SelectionBindsBothAssetsAndSurvivesReceipt()throws Exception{
-  if(!PreviewUpdateRules.testChannel())return;
+  if(!PreviewUpdateRules.supportsArm64Channel())return;
   JSONObject r=release();
   JSONObject compact=PreviewUpdateRulesTest.valid().put("apk",PreviewUpdateRules.ARM64_APK).put("size",1)
     .put("sha256",PreviewUpdateRules.sha256("a".getBytes(java.nio.charset.StandardCharsets.UTF_8)));

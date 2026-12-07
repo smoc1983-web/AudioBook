@@ -39,8 +39,8 @@ final class GitHubReleaseCatalog {
             Asset universalApk=asset(value,tag,BuildConfig.UPDATE_APK);
             boolean hasMeta=hasAsset(value,PreviewUpdateRules.ARM64_METADATA);
             boolean hasApk=hasAsset(value,PreviewUpdateRules.ARM64_APK);
-            arm64=preferArm64 && PreviewUpdateRules.testChannel() && hasMeta && hasApk;
-            if(preferArm64 && PreviewUpdateRules.testChannel() && hasMeta!=hasApk)
+            arm64=preferArm64 && PreviewUpdateRules.supportsArm64Channel() && hasMeta && hasApk;
+            if(preferArm64 && PreviewUpdateRules.supportsArm64Channel() && hasMeta!=hasApk)
                 throw new IOException("Неполный комплект ARM64 обновления");
             metadata=arm64?asset(value,tag,PreviewUpdateRules.ARM64_METADATA):universalMetadata;
             apk=arm64?asset(value,tag,PreviewUpdateRules.ARM64_APK):universalApk;
