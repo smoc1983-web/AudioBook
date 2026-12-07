@@ -12,10 +12,10 @@ final class HolidayAppearance {
         applyOnce(context.getSharedPreferences("audiobook_downloader",Context.MODE_PRIVATE));
     }
     static synchronized boolean applyOnce(SharedPreferences prefs) {
-        if(prefs.getBoolean(APPLIED,false))return false;
+        if(Boolean.TRUE.equals(prefs.getAll().get(APPLIED)))return false;
         int previous;
-        if(prefs.contains("glass_theme"))previous=prefs.getInt("glass_theme",2);
-        else switch(prefs.getInt("app_skin",1)){
+        if(prefs.contains("glass_theme"))previous=integer(prefs,"glass_theme",2);
+        else switch(integer(prefs,"app_skin",1)){
             case 4:previous=1;break;
             case 2:case 5:previous=5;break;
             case 3:previous=3;break;
@@ -41,7 +41,11 @@ final class HolidayAppearance {
         frame.addView(scroll,new android.widget.FrameLayout.LayoutParams(-1,-1));
         return frame;
     }
+    private static int integer(SharedPreferences prefs,String key,int fallback){
+        Object value=prefs.getAll().get(key);
+        return value instanceof Integer?(Integer)value:fallback;
+    }
     static boolean active(Context c){
-        return c.getSharedPreferences("audiobook_downloader",Context.MODE_PRIVATE).getInt("glass_theme",2)==ID;
+        return integer(c.getSharedPreferences("audiobook_downloader",Context.MODE_PRIVATE),"glass_theme",2)==ID;
     }
 }
