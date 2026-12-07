@@ -8,7 +8,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-internal data class RutorBook(val name: String, val magnet: String, val torrentId: String, val size: String, val seeds: String)
+internal data class RutorBook(val name: String, val magnet: String, val torrentId: String, val size: String, val seeds: String, val page: String = "")
 
 internal data class TorrentEntry(val path: String, val bytes: Long, val audio: Boolean = TorrentEngine.isAudio(path))
 
@@ -44,8 +44,22 @@ internal object RutorCatalog {
         val magnet = row.selectFirst("a[href^=magnet:]")?.attr("href") ?: return@mapNotNull null
         val number = id.find(title.attr("href"))?.groupValues?.get(1) ?: return@mapNotNull null
         if (!audio.containsMatchIn(title.text()) || runCatching { TorrentEngine.magnetHash(magnet) }.isFailure) return@mapNotNull null
-        RutorBook(title.text().take(240),magnet,number,row.select("td").dropLast(1).lastOrNull()?.text().orEmpty(),row.select(".green").text())
+        RutorBook(title.text().take(240),magnet,number,row.select("td").dropLast(1).lastOrNull()?.text().orEmpty(),row.select(".green").text(),
+            "https://rutor.info" + title.attr("href"))
     }.distinctBy { TorrentEngine.magnetHash(it.magnet) }
+
+    internal fun coverFromPage(html: String, page: String): String {
+        val doc = Jsoup.parse(html,page)
+        val candidates = mutableListOf<String>()
+        val images = doc.select("#details img, #content img[align=left], img.cover, img[itemprop=image]")
+        for (img in images) for (attr in listOf("data-src","data-original","src"))
+            candidates += img.absUrl(attr)
+        candidates += doc.select("meta[property=og:image], meta[name=twitter:image]").map { it.absUrl("content") }
+        return candidates.firstOrNull { url ->
+            NetworkAddressRules.accepts(url) && !isBadCoverUrl(url) &&
+                listOf("avatar","smil","sprite","banner","counter","pixel","/icon","/rating").none { url.contains(it,true) }
+        }.orEmpty()
+    }
 
     suspend fun search(query: String): List<RutorBook> = withContext(Dispatchers.IO) {
         val path = if (query.isBlank()) "knigi" else "search/0/11/0/0/" + Uri.encode(query.trim().take(180))
