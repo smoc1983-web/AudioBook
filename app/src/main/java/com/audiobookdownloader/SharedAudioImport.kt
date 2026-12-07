@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-internal data class SharedAudioInput(val uri:Uri,val name:String,val size:Long)
+internal data class SharedAudioInput(val uri:Uri,val name:String,val size:Long, val torrentFile:File?=null)
 internal class SharedImportCancellation {
     private val cancelled=AtomicBoolean()
     private val signal=AtomicReference<CancellationSignal?>()
@@ -148,9 +148,14 @@ internal object SharedAudioStore {
         ChapterIdentity.hex(digest.digest())
     }
     private fun copy(c:Context,input:SharedAudioInput,file:File,cancel:SharedImportCancellation,check:()->Unit,progress:(Long)->Unit):Pair<Long,String> {
-        SharedAudioInputs.validate(c,input.uri)
         try {
-        val asset=requireNotNull(c.contentResolver.openAssetFileDescriptor(input.uri,"r",cancel.signal())){"Файл недоступен"}
+        val asset=if(input.torrentFile!=null) {
+            val file=TorrentJobs.checkedPayload(c,input.torrentFile)
+            android.content.res.AssetFileDescriptor(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY),0,file.length())
+        } else {
+            SharedAudioInputs.validate(c,input.uri)
+            requireNotNull(c.contentResolver.openAssetFileDescriptor(input.uri,"r",cancel.signal())){"Файл недоступен"}
+        }
         asset.use {
             val expected=if(input.size>=0)input.size else asset.declaredLength
             val digest=ChapterIdentity.digest();var total=0L
@@ -198,7 +203,8 @@ internal object SharedAudioStore {
     }
     suspend fun import(c:Context,inputs:List<SharedAudioInput>,requested:String,cancel:SharedImportCancellation,progress:(Int,Long)->Unit):SharedImportResult {
         require(inputs.isNotEmpty()&&inputs.size<=SharedAudioRules.MAX_FILES&&requested.isNotBlank())
-        check(operation.tryLock()){"Другой импорт ещё выполняется. Дождитесь завершения."}
+        if(inputs.all { it.torrentFile != null }) operation.lock()
+        else check(operation.tryLock()){"Другой импорт ещё выполняется. Дождитесь завершения."}
         var stage:File?=null
         try {return withContext(Dispatchers.IO) {
             val job=currentCoroutineContext()[Job];val ensure={job?.ensureActive();cancel.check()}

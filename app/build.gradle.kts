@@ -2,12 +2,21 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 val audiobookChannel=providers.gradleProperty("audiobookChannel").orElse("main").get()
 require(audiobookChannel in listOf("main","preview","test")) { "Unknown Audiobook channel" }
 val testChannel=audiobookChannel=="test"
+// Universal remains the default; QA and device-specific builds may select one native ABI.
+val torrentNativeAbis = linkedMapOf("armeabi-v7a" to "arm", "arm64-v8a" to "arm64", "x86" to "x86", "x86_64" to "x86_64")
+val selectedNativeAbi = providers.gradleProperty("audiobookNativeAbi").orElse("universal").get()
+require(selectedNativeAbi == "universal" || selectedNativeAbi in torrentNativeAbis) { "Unknown native ABI: $selectedNativeAbi" }
+val nativeArtifacts = if (selectedNativeAbi == "universal") torrentNativeAbis.values.toList()
+    else listOf(torrentNativeAbis.getValue(selectedNativeAbi))
 android {
     namespace="com.audiobookdownloader"
     compileSdk=36
     defaultConfig {
         applicationId=if(testChannel) "com.audiobookdownloader.test" else "com.audiobookdownloader.preview"
         minSdk=23;targetSdk=36
+        if (selectedNativeAbi != "universal") {
+            ndk { abiFilters.add(selectedNativeAbi) }
+        }
         versionCode=100000+(System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName="4.2."+(System.getenv("GITHUB_RUN_NUMBER") ?: "local")
         buildConfigField("String","PRODUCT_NAME",if(testChannel) "\"Audiobook Test\"" else "\"Audiobook\"")
@@ -58,6 +67,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    val libtorrentVersion = "2.1.0-39"
+    implementation("org.libtorrent4j:libtorrent4j:$libtorrentVersion")
+    for (abi in nativeArtifacts) {
+        runtimeOnly("org.libtorrent4j:libtorrent4j-android-$abi:$libtorrentVersion")
+    }
     implementation("org.jsoup:jsoup:1.23.2")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     testImplementation("junit:junit:4.13.2")

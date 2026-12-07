@@ -4,6 +4,26 @@ public class GitHubReleaseCatalogTest {
  static final String TAG=PreviewUpdateRulesTest.TAG;
  static JSONObject asset(String name,String text,long id)throws Exception{return new JSONObject().put("id",id).put("state","uploaded").put("name",name).put("size",text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).put("digest","sha256:"+PreviewUpdateRules.sha256(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("browser_download_url",PreviewUpdateRules.assetUrl(TAG,name));}
  static JSONObject release()throws Exception{return new JSONObject().put("id",42).put("tag_name",TAG).put("draft",false).put("prerelease",false).put("html_url",PreviewUpdateRulesTest.link(TAG)).put("assets",new JSONArray().put(asset(BuildConfig.UPDATE_METADATA,PreviewUpdateRulesTest.valid().toString(),1)).put(asset(BuildConfig.UPDATE_APK,"abc",2)));}
+ @Test public void arm64SelectionBindsBothAssetsAndSurvivesReceipt()throws Exception{
+  if(!PreviewUpdateRules.supportsArm64Channel())return;
+  JSONObject r=release();
+  JSONObject compact=PreviewUpdateRulesTest.valid().put("apk",PreviewUpdateRules.ARM64_APK).put("size",1)
+    .put("sha256",PreviewUpdateRules.sha256("a".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+  r.getJSONArray("assets").put(asset(PreviewUpdateRules.ARM64_METADATA,compact.toString(),3))
+    .put(asset(PreviewUpdateRules.ARM64_APK,"a",4));
+  assertTrue(PreviewUpdateRules.prefersArm64(new String[]{"arm64-v8a","armeabi-v7a"}));
+  assertFalse(PreviewUpdateRules.prefersArm64(new String[]{"x86_64","arm64-v8a"}));
+  var selected=new GitHubReleaseCatalog.Release(r,true);
+  assertTrue(selected.arm64);assertEquals(1,selected.rules(compact.toString()).size);
+  assertEquals(PreviewUpdateRules.ARM64_APK,selected.rules(compact.toString()).apk);
+  var receipt=new JSONObject().put("release",r).put("metadata",compact.toString()).put("arm64",true);
+  assertEquals(PreviewUpdateRules.ARM64_APK,GitHubReleaseCatalog.fromReceipt(receipt).rules(compact.toString()).apk);
+  PreviewUpdateRulesTest.rejected(()->GitHubReleaseCatalog.fromReceipt(receipt.put("arm64",false)).rules(compact.toString()));
+  assertFalse(new GitHubReleaseCatalog.Release(r,false).arm64);
+  assertFalse(new GitHubReleaseCatalog.Release(release(),true).arm64);
+  r.getJSONArray("assets").remove(3);
+  PreviewUpdateRulesTest.rejected(()->new GitHubReleaseCatalog.Release(r,true));
+ }
  @Test public void exactReleaseAndIndependentAssetDigestBindMetadataAndApk()throws Exception{
   var r=new GitHubReleaseCatalog.Release(release());assertEquals(100999,r.rules(PreviewUpdateRulesTest.valid().toString()).versionCode);
   PreviewUpdateRulesTest.rejected(()->r.rules(PreviewUpdateRulesTest.valid().put("sha256","cd".repeat(32)).toString()));

@@ -26,13 +26,13 @@ final class PreviewUpdater {
     private volatile boolean cancelled;
     PreviewUpdater(Context context){this.context=context.getApplicationContext();transfer=new BackgroundUpdateTransfer(this.context);}
     Release latest() throws Exception {
-        GitHubReleaseCatalog.Release selected=GitHubReleaseCatalog.latest(http);
+        GitHubReleaseCatalog.Release selected=GitHubReleaseCatalog.latest(http,PreviewUpdateRules.prefersArm64(Build.SUPPORTED_ABIS));
         String metadata=http.read(selected.metadata.url,"application/octet-stream",65536);
         PreviewUpdateRules verified=selected.rules(metadata);
         JSONObject json=new JSONObject(metadata);
         Release release=new Release(verified);
         release.receipt=new JSONObject().put("release",selected.source)
-            .put("metadata",metadata).toString();
+            .put("metadata",metadata).put("arm64",selected.arm64).toString();
         JSONArray changes=json.optJSONArray("changes");
         if(changes!=null){StringBuilder text=new StringBuilder();for(int i=0;i<Math.min(changes.length(),12);i++){
             String line=changes.optString(i,"").replaceAll("[\\p{Cntrl}&&[^\\n]]", " ");
@@ -56,9 +56,11 @@ final class PreviewUpdater {
         String saved=context.getSharedPreferences("verified_update",0).getString("receipt",null);
         if(saved==null)throw new IOException("Нет подтверждения выпуска. Загрузите APK заново через приложение.");
         JSONObject value=new JSONObject(saved);
-        return new GitHubReleaseCatalog.Release(value.getJSONObject("release")).rules(value.getString("metadata"));
+        return GitHubReleaseCatalog.fromReceipt(value).rules(value.getString("metadata"));
     }
     private void verifyExpected(File file,PreviewUpdateRules expected)throws Exception {
+        if(PreviewUpdateRules.ARM64_APK.equals(expected.apk)&&!PreviewUpdateRules.prefersArm64(Build.SUPPORTED_ABIS))
+            throw new IOException("ARM64 APK не подходит этому устройству");
         UpdateApkPolicy.file(file,expected);
         verifyApk(file,expected.versionCode);
         int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;

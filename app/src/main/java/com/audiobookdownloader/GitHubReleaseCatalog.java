@@ -29,11 +29,22 @@ final class GitHubReleaseCatalog {
     }
     static final class Release {
         final String tag;final long code,id;final Asset metadata,apk;final JSONObject source;
-        Release(JSONObject value)throws Exception {
+        final boolean arm64;
+        Release(JSONObject value)throws Exception {this(value,false);}
+        Release(JSONObject value,boolean preferArm64)throws Exception {
             source=new JSONObject(value.toString());
             tag=value.getString("tag_name");code=PreviewUpdateRules.tagCode(tag);id=positiveId(value,"id");
             if(id<=0||!Boolean.FALSE.equals(value.get("draft"))||!value.getString("html_url").equals(BuildConfig.UPDATE_ORIGIN+BuildConfig.UPDATE_REPOSITORY+"/releases/tag/"+tag))throw new IOException("Некорректный выпуск GitHub");
-            metadata=asset(value,tag,BuildConfig.UPDATE_METADATA);apk=asset(value,tag,BuildConfig.UPDATE_APK);
+            Asset universalMetadata=asset(value,tag,BuildConfig.UPDATE_METADATA);
+            Asset universalApk=asset(value,tag,BuildConfig.UPDATE_APK);
+            boolean hasMeta=hasAsset(value,PreviewUpdateRules.ARM64_METADATA);
+            boolean hasApk=hasAsset(value,PreviewUpdateRules.ARM64_APK);
+            arm64=preferArm64 && PreviewUpdateRules.supportsArm64Channel() && hasMeta && hasApk;
+            if(preferArm64 && PreviewUpdateRules.supportsArm64Channel() && hasMeta!=hasApk)
+                throw new IOException("Неполный комплект ARM64 обновления");
+            metadata=arm64?asset(value,tag,PreviewUpdateRules.ARM64_METADATA):universalMetadata;
+            apk=arm64?asset(value,tag,PreviewUpdateRules.ARM64_APK):universalApk;
+            if(arm64 && apk.size>=universalApk.size)throw new IOException("Некорректный размер ARM64 APK");
             if(metadata.size>65536)throw new IOException("Слишком большое описание выпуска");
         }
         PreviewUpdateRules rules(String text)throws Exception {
@@ -41,9 +52,20 @@ final class GitHubReleaseCatalog {
             JSONObject json=new JSONObject(text);
             if(!json.optBoolean("available",true))throw new IOException("Подписанное обновление ещё не опубликовано");
             PreviewUpdateRules rules=new PreviewUpdateRules(json,tag);
-            if(rules.size!=apk.size||!rules.sha256.equals(apk.hash))throw new IOException("SHA-256 или размер APK не совпал с данными GitHub Releases");
+            if(!rules.apk.equals(arm64?PreviewUpdateRules.ARM64_APK:BuildConfig.UPDATE_APK)||rules.size!=apk.size||!rules.sha256.equals(apk.hash))throw new IOException("SHA-256 или размер APK не совпал с данными GitHub Releases");
             return rules;
         }
+    }
+    static Release fromReceipt(JSONObject receipt)throws Exception {
+        boolean arm64=receipt.optBoolean("arm64",false);
+        Release release=new Release(receipt.getJSONObject("release"),arm64);
+        if(arm64!=release.arm64)throw new IOException("Вариант APK не совпал с подтверждением выпуска");
+        return release;
+    }
+    private static boolean hasAsset(JSONObject value,String name)throws Exception {
+        JSONArray assets=value.getJSONArray("assets");
+        for(int i=0;i<assets.length();i++)if(name.equals(assets.getJSONObject(i).optString("name")))return true;
+        return false;
     }
     private static Asset asset(JSONObject value,String tag,String name)throws Exception {
         JSONArray assets=value.getJSONArray("assets");JSONObject found=null;
@@ -65,14 +87,15 @@ final class GitHubReleaseCatalog {
         }
         return best;
     }
-    static Release latest(PreviewUpdateHttp http)throws Exception {
+    static Release latest(PreviewUpdateHttp http)throws Exception {return latest(http,false);}
+    static Release latest(PreviewUpdateHttp http,boolean preferArm64)throws Exception {
         JSONObject best=null;
         for(int page=1;page<=MAX_PAGES;page++){
             JSONArray values=new JSONArray(http.read(pageUrl(page),"application/vnd.github+json",2*1024*1024));
             best=select(values,best);
             if(values.length()<100){
                 if(best==null)throw new IOException("Публичный выпуск этого канала не найден в GitHub Releases");
-                return new Release(best);
+                return new Release(best,preferArm64);
             }
         }
         throw new IOException("Список выпусков слишком велик. Не удалось достоверно выбрать обновление.");

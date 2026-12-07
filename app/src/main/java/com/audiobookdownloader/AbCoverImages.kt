@@ -481,6 +481,9 @@ private fun extractCoverUrlFromHtml(
         }
     }
 
+    if (runCatching { URL(pageUrl).host.lowercase() in setOf("rutor.info","www.rutor.info") }.getOrDefault(false))
+        return RutorCatalog.coverFromPage(html,pageUrl)
+
     val candidates =
         mutableListOf<String>()
 
