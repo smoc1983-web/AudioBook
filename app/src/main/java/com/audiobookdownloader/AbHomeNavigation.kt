@@ -81,8 +81,28 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     }
     val catalogueWork=androidx.compose.runtime.rememberCoroutineScope()
     val housekeepingContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val discoverySources=if(data.searchSource.isBlank())AbBookSources.enabled(prefs) else listOf(data.searchSource)
-    val discoveryOrder=remember(discoverySources){AbSearchTiming.order(housekeepingContext,discoverySources)}
+    var discoverySources by remember(prefs){mutableStateOf(abDiscoverySources(prefs))}
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,name ->
+            if(name=="search_enabled_sources") discoverySources=abDiscoverySources(prefs)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val discoveryOrder=remember(discoverySources,catalogueAttempt){AbSearchTiming.order(housekeepingContext,discoverySources)}
+    val homeVisible=foreground && data.page==AppPage.SEARCH && !data.searchActive &&
+        data.onlineBook==null && data.results.isEmpty() && !data.searching && !data.cycleBrowsing
+    var lastCatalogueStart by remember { mutableStateOf(0L) }
+    LaunchedEffect(homeVisible,catalogueRequested,discoverySources) {
+        if(homeVisible && catalogueRequested) {
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(lastCatalogueStart==0L || now-lastCatalogueStart>=15*60*1000L) {
+                catalogue=emptyMap()
+                catalogueAttempt++
+                lastCatalogueStart=now
+            }
+        }
+    }
     LaunchedEffect(housekeepingContext,discoverySources,catalogueRequested,catalogueAttempt) {
         if(catalogueRequested)AbDiscoveryDiagnostics.begin(housekeepingContext,discoverySources)
     }
@@ -95,9 +115,8 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         if(!data.searching)AbLibraryHousekeeping.request(housekeepingContext)
     }
     // The loader is independent of lazy-list item visibility and scrolling.
-    if(foreground && catalogueReady && catalogueRequested && data.page==AppPage.SEARCH && !data.searchActive &&
-        data.onlineBook==null && data.results.isEmpty() && !data.searching && !data.cycleBrowsing) {
-        key(browserGeneration,data.searchSource) {AbDiscoveryLoaders(catalogue,
+    if(homeVisible && catalogueReady && catalogueRequested) {
+        key(browserGeneration,catalogueAttempt,discoverySources) {AbDiscoveryLoaders(catalogue,
             discoveryOrder) {site,result ->
             AbDiscoveryDiagnostics.record(housekeepingContext,site,result)
             result.books.forEach {abRememberCatalog(prefs,it)}
@@ -155,7 +174,9 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
                 when(shownPage) {
                     AppPage.SEARCH -> AbSearchScreen(data,actions,sync.books.value,prefs,theme,
                         onMenu={menuBook=it},catalogue=catalogue,catalogueRequested=catalogueRequested,
-                        onLoadCatalogue={catalogue=emptyMap();catalogueAttempt++;catalogueRequested=true},cachedCatalogue=cachedCatalogue)
+                        onLoadCatalogue={catalogue=emptyMap();catalogueAttempt++;catalogueRequested=true
+                            lastCatalogueStart=android.os.SystemClock.elapsedRealtime()},
+                        cachedCatalogue=cachedCatalogue,discoverySources=discoverySources)
                     AppPage.LIBRARY -> AbLibraryScreen(data,actions,sync,prefs,theme,
                         onMenu={menuBook=it},onAccess={libraryAccess=true})
                     AppPage.COLLECTIONS -> AbCollectionsScreen(data,actions,sync.books.value,prefs,theme)
