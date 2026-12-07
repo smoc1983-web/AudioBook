@@ -35,6 +35,10 @@ public class UpgradeCandidateTest {
    .putInt("player_last_position",54321).putString("library_tree_uri","content://com.android.externalstorage.documents/tree/primary%3ADownload%2FAudioBooks")
     .putString(BOOKMARK_KEY,BOOKMARK)
    .putString("shelves_v1","[{\"n\":\"Проверка обновления\",\"b\":[]}]").commit();
+  if("1".equals(args.getString("holiday_migration"))){
+   assertFalse("Expected baseline without holiday migration",c.getSharedPreferences("audiobook_downloader",0).getBoolean("holiday_fireplace_applied_v1",false));
+   c.getSharedPreferences("audiobook_downloader",0).edit().putInt("glass_theme",10).commit();
+  }
   String[] names={"marker.txt","audio.wav","candidate.apk"};
   File[] targets={new File(c.getFilesDir(),"upgrade-marker.txt"),new File(c.getFilesDir(),"upgrade-audio.wav"),new File(c.getCacheDir(),"upgrade-candidate.apk")};
   for(int i=0;i<names.length;i++){
@@ -113,6 +117,16 @@ public class UpgradeCandidateTest {
    new PermissionSurfaceTest().installedPlayerHasNoScreenReaderOrPrivilegedTransferComponents();
   }
   assertEquals(marker,prefs.getString("upgrade_marker",""));assertTrue(hasShelf(c,prefs,"Проверка обновления"));
+  if("1".equals(InstrumentationRegistry.getArguments().getString("holiday_migration"))){
+   assertEquals("Holiday must apply after first launch",11,prefs.getInt("glass_theme",-1));
+   assertTrue(prefs.getBoolean("holiday_fireplace_applied_v1",false));
+   assertEquals("Previous theme must be retained",10,prefs.getInt("holiday_fireplace_previous_theme",-1));
+   prefs.edit().putInt("glass_theme",5).commit();
+   try(ActivityScenario<android.app.Activity> scenario=ActivityScenario.launch(new Intent().setClassName(c,"com.audiobookdownloader.MainActivity"))){
+    scenario.onActivity(a->assertEquals("Audiobook",a.getTitle().toString()));
+   }
+   assertEquals("Manual theme choice must survive relaunch",5,prefs.getInt("glass_theme",-1));
+  }
   assertEquals(BOOKMARK,prefs.getString(BOOKMARK_KEY,""));
   java.lang.reflect.Method loadBookmarks=targetClass(c,"BookmarkStoreKt")
       .getMethod("loadBookmarks",android.content.SharedPreferences.class,String.class,String.class);

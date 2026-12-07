@@ -50,8 +50,9 @@ run('adb','shell','mkdir','-p',fixture_dir)
 for source,name in [(markerfile,'marker.txt'),(audio,'audio.wav'),(new,'candidate.apk')]:
  run('adb','push',str(source),fixture_dir+'/'+name)
 run('adb','shell','pm','grant',package,'android.permission.READ_MEDIA_AUDIO');run('adb','shell','pm','grant',package,'android.permission.POST_NOTIFICATIONS')
+holiday_args=('-e','holiday_migration','1') if os.environ.get('PREVIEW_EXPECT_HOLIDAY_MIGRATION')=='1' else ()
 def instrument(method,argument,value,extra=()):
- result=run('adb','shell','am','instrument','-w','-r','-e','class','com.audiobookdownloader.UpgradeCandidateTest#'+method,'-e',argument,value,'-e','upgrade_audio_sha',audio_sha,*extra,probe_package+'/androidx.test.runner.AndroidJUnitRunner')
+ result=run('adb','shell','am','instrument','-w','-r','-e','class','com.audiobookdownloader.UpgradeCandidateTest#'+method,'-e',argument,value,'-e','upgrade_audio_sha',audio_sha,*extra,*holiday_args,probe_package+'/androidx.test.runner.AndroidJUnitRunner')
  (out/(method+'.txt')).write_text(result);assert re.search(r'OK \(1 test\)',result),result
  return result
 instrument('seedInstalledUpgradeData','upgrade_fixture_dir',fixture_dir,
@@ -60,5 +61,5 @@ candidate_result=instrument('oldUpdaterAcceptsNewSignedApk','upgrade_apk','/data
 assert 'OLD_UPDATER_INSTALLER_CONFIRMATION_VERIFIED' in candidate_result,'Old installed updater did not show Android installation confirmation'
 assert 'Success' in run('adb','install','-r',str(new))
 instrument('installedUpgradeKeepsDataAndNewName','upgrade_marker',marker)
-previous=json.loads((baseline/'preview-update.json').read_text());result={'baselineCode':previous['versionCode'],'newCode':100000+int(os.environ['GITHUB_RUN_NUMBER']),'oldUpdaterAcceptedNewApk':True,'oldUpdaterOpenedSystemConfirmation':True,'systemConfirmationCancelledForHostReplacement':True,'releaseBaselineSeededBySameSignedInstrumentation':True,'standalonePlatformProbe':True,'probeHasNoAppImplementationCopies':True,'probeNeedsNoNewRuntimeBridge':True,'androidPackageReplacementSucceeded':True,'label':'Audiobook','settingsCollectionFolderAndPrivateFilePreserved':True,'certificateUnchanged':True,'installationMethod':'adb install -r in disposable emulator; user will confirm installer on phone','actualInAppNetworkDownloadTested':False,'physicalPhone':False,'newBuildType':'release','debuggable':False,'privateAudioFileChecksumPreserved':True,'googlePlayProtectVerdictTested':False}
+previous=json.loads((baseline/'preview-update.json').read_text());result={'baselineCode':previous['versionCode'],'newCode':100000+int(os.environ['GITHUB_RUN_NUMBER']),'oldUpdaterAcceptedNewApk':True,'oldUpdaterOpenedSystemConfirmation':True,'systemConfirmationCancelledForHostReplacement':True,'releaseBaselineSeededBySameSignedInstrumentation':True,'standalonePlatformProbe':True,'probeHasNoAppImplementationCopies':True,'probeNeedsNoNewRuntimeBridge':True,'androidPackageReplacementSucceeded':True,'label':'Audiobook','settingsCollectionFolderAndPrivateFilePreserved':True,'certificateUnchanged':True,'installationMethod':'adb install -r in disposable emulator; user will confirm installer on phone','holidayMigrationTested':bool(holiday_args),'actualInAppNetworkDownloadTested':False,'physicalPhone':False,'newBuildType':'release','debuggable':False,'privateAudioFileChecksumPreserved':True,'googlePlayProtectVerdictTested':False}
 (out/'installed-upgrade.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result))
