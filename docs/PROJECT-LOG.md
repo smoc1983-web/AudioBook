@@ -4,6 +4,12 @@
 
 Это **техническая история решений и разработки**, не дословный автоматический экспорт всей переписки ChatGPT. Репозиторий публичный: личную переписку и секреты здесь не хранить. Сведения о статусе перепроверять через GitHub.
 
+## 2026-12-07 — Основной Audiobook 4.2.144 опубликован
+
+1. [Signed main release 47737846151](https://github.com/smoc1983-web/AudioBook/actions/runs/47737846151), [verify 47737846165](https://github.com/smoc1983-web/AudioBook/actions/runs/47737846165) и ub-mode 47737846173 на merge 6c54de00e678af8e9eaf570546a8427bc48f294a завершились success. [Основной релиз preview-v100144](https://github.com/smoc1983-web/AudioBook/releases/tag/preview-v100144) опубликован, draft=false, четыре assets прошли проверку SHA-256 перед публикацией.
+2. [ARM64 APK для ручного обновления](https://github.com/smoc1983-web/AudioBook/releases/download/preview-v100144/Audiobook-Preview-arm64-v8a.apk) — 32 583 639 Б, SHA-256 e30ce9ea0284a04128a8e1b39af801c111eb1e3f198e356296ec3638fd11b1ea. [Universal APK](https://github.com/smoc1983-web/AudioBook/releases/download/preview-v100144/Audiobook-Preview.apk) — 79 115 698 Б, SHA-256 d153847f5fa8ec8f12b4ab668a28a72408e6d3533dd07cc84a1e0846e85749a6. Оригинальный сертификат, пакет com.audiobookdownloader.preview, версия 100144 сохранены; стандартный preview-update.json доступен для старого обновлятора.
+3. Старая подписанная 4.2.140 на эмуляторе приняла новый APK и открыла системное подтверждение; проверена замена с сохранением данных. Сетевое обновление непосредственно на телефоне и установка поверх конкретной 4.2.138 владельца пока не подтверждены. Владельцу выдана прямая ARM64 ссылка, устанавливать поверх без удаления/очистки. Последующие обновления с нового updater выбирают компактный вариант при наличии опубликованного ARM64 комплекта. Test остаётся отдельным приложением.
+
 ## 2026-12-07 — Основной QA успешен, запуск публикации 4.2.144
 
 1. [Подписанный QA 47734859510](https://github.com/smoc1983-web/AudioBook/actions/runs/47734859510) и [main verify 47734888434](https://github.com/smoc1983-web/AudioBook/actions/runs/47734888434) на HEAD 372bf931d429071c0ba0c57a33c907cb7ce2178f завершились success. Подписанные universal и ARM64 кандидаты, Android-тесты и проверка замены предыдущей подписанной версии с сохранением данных пройдены. Публикация на QA штатно пропущена.
