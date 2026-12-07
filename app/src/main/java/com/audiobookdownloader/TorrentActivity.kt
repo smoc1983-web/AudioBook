@@ -53,6 +53,9 @@ class TorrentActivity: ComponentActivity() {
     @Composable private fun Screen(theme: AbTheme) {
         val scope = rememberCoroutineScope()
         var query by rememberSaveable { mutableStateOf(intent.getStringExtra("query").orEmpty().take(8192)) }
+        val historyPrefs=remember{getSharedPreferences("torrent_search_history",0)}
+        var history by remember{mutableStateOf(AbQueryHistory.read(historyPrefs))}
+        var historyOpen by rememberSaveable{mutableStateOf(false)}
         var unmetered by rememberSaveable { mutableStateOf(true) }
         var books by remember { mutableStateOf(emptyList<RutorBook>()) }
         var expanded by remember { mutableStateOf<RutorBook?>(null) }
@@ -103,7 +106,17 @@ class TorrentActivity: ComponentActivity() {
                     }
                     Text("Внимание: скачивание с Rutor работает только через VPN.",
                         color=theme.text,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
-                    AbTextField(query,"Название книги или magnet-ссылка",theme,{query=it.take(8192)})
+                    AbTextField(query,"Название книги или magnet-ссылка",theme,{query=it.take(8192);historyOpen=true})
+                    if(history.isNotEmpty()) {
+                        AbButton(if(historyOpen)"Скрыть историю поиска" else "История поиска",theme){historyOpen=!historyOpen}
+                        if(historyOpen) {
+                            val suggestions=AbQueryHistory.suggestions(history,query).ifEmpty{history.take(6)}
+                            suggestions.forEach { previous ->
+                                AbButton(previous,theme,enabled=!busy){query=previous;historyOpen=false}
+                            }
+                            AbButton("Очистить историю",theme,enabled=!busy){AbQueryHistory.clear(historyPrefs);history=emptyList();historyOpen=false}
+                        }
+                    }
                     Row(Modifier.fillMaxWidth().toggleable(value=unmetered,enabled=!busy,role=Role.Checkbox,
                         onValueChange={ unmetered=it }),verticalAlignment=Alignment.CenterVertically) {
                         Checkbox(unmetered,null,colors=CheckboxDefaults.colors(checkedColor=theme.accent,
@@ -118,6 +131,8 @@ class TorrentActivity: ComponentActivity() {
                     AbButton(label,theme,primary=true,enabled=!busy) {
                         if (query.trim().startsWith("magnet:",true)) add("",query.trim(),"",null)
                         else action {
+                            if(query.isNotBlank()) { AbQueryHistory.add(historyPrefs,query);history=AbQueryHistory.read(historyPrefs) }
+                            historyOpen=false
                             expanded = null
                             books = emptyList()
                             books = RutorCatalog.search(query)
@@ -134,10 +149,13 @@ class TorrentActivity: ComponentActivity() {
                 val flow = remember(job.workId) { wm.getWorkInfoByIdFlow(job.workId) }
                 val info by flow.collectAsState(initial=null)
                 val state = info?.state
-                val edition by produceState("",job.workId,state) {
-                    value = info?.outputData?.getString("edition") ?: withContext(Dispatchers.IO) {
-                        runCatching { File(TorrentJobs.folder(this@TorrentActivity,job.key),"edition").readText() }.getOrDefault("")
+                val editions by produceState(emptyList<TorrentJobs.Edition>(),job.workId,state,info?.progress) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { TorrentJobs.editions(TorrentJobs.folder(this@TorrentActivity,job.key)) }.getOrDefault(emptyList())
                     }
+                }
+                val failedLimit=state==WorkInfo.State.FAILED && info?.outputData?.getString("status").orEmpty().let {
+                    it.contains("5000 аудиофайлов") || it.contains("256 папок") || it.contains("до 128 аудиофайлов")
                 }
                 Column(Modifier.fillMaxWidth().abGlass(theme,18).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(job.title,style=MaterialTheme.typography.titleMedium)
@@ -147,18 +165,27 @@ class TorrentActivity: ComponentActivity() {
                         WorkInfo.State.SUCCEEDED -> "Скачано · Библиотека (внутреннее хранилище)"
                         WorkInfo.State.FAILED -> info?.outputData?.getString("status") ?: "Ошибка загрузки"
                         WorkInfo.State.CANCELLED -> "Приостановлено"
-                        null -> if(edition.isNotBlank()) "В библиотеке" else "Ожидает запуска"
+                        null -> if(editions.isNotEmpty()) "В библиотеке" else "Ожидает запуска"
                     })
-                    if (edition.isNotBlank()) AbButton("Открыть книгу",theme) {
-                        startActivity(Intent(this@TorrentActivity,MainActivity::class.java).setAction(AbWidgetRoutes.IMPORTED)
-                            .putExtra("edition",edition)); finish()
-                    }
-                    if (edition.isNotBlank()) AbButton("Сохранить в папку телефона",theme,enabled=!busy) {
-                        exportEdition = edition
-                        exportPicker.launch(null)
+                    editions.forEach { edition ->
+                        if(editions.size>1) Text(edition.title,color=theme.text,fontWeight=FontWeight.SemiBold)
+                        AbButton("Открыть книгу",theme) {
+                            startActivity(Intent(this@TorrentActivity,MainActivity::class.java).setAction(AbWidgetRoutes.IMPORTED)
+                                .putExtra("edition",edition.id)); finish()
+                        }
+                        AbButton("Сохранить в папку телефона",theme,enabled=!busy) {
+                            exportEdition = edition.id
+                            exportPicker.launch(null)
+                        }
                     }
                     if (state != null && !state.isFinished) AbButton("Пауза",theme) { wm.cancelWorkById(job.workId) }
-                    else if (edition.isBlank()) AbButton("Возобновить",theme,enabled=!busy) { action { TorrentJobs.resume(this@TorrentActivity,job) } }
+                    else if(failedLimit && job.number.isNotBlank()) AbButton("Выбрать отдельную книгу",theme,enabled=!busy) {
+                        val book=RutorBook(job.title,job.magnet,job.number,"","", "https://rutor.info/torrent/"+job.number+"/")
+                        if(books.none{it.torrentId==book.torrentId}) books=listOf(book)+books
+                        expanded=books.first{it.torrentId==book.torrentId};attempt++
+                    }
+                    else if (state!=WorkInfo.State.SUCCEEDED && (editions.isEmpty()||state==WorkInfo.State.FAILED||state==WorkInfo.State.CANCELLED))
+                        AbButton("Возобновить",theme,enabled=!busy) { action { TorrentJobs.resume(this@TorrentActivity,job) } }
                     AbButton("Убрать загрузку",theme,enabled=!busy) { action { TorrentJobs.remove(this@TorrentActivity,job) } }
                 }
             }

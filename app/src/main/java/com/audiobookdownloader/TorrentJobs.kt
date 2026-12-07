@@ -19,12 +19,30 @@ internal data class TorrentJob(val hash: String, val title: String, val magnet: 
 }
 
 internal object TorrentJobs {
+    data class Edition(val title:String,val id:String)
+    fun editions(dir:File):List<Edition> {
+        val file=File(dir,"editions.json")
+        if(!file.isFile) return File(dir,"edition").takeIf{it.isFile}?.readText()?.takeIf{it.isNotBlank()}
+            ?.let{listOf(Edition("",it))}.orEmpty()
+        val rows=org.json.JSONArray(AtomicFile(file).readFully().decodeToString())
+        require(rows.length()<=TorrentEngine.maxBooks)
+        return (0 until rows.length()).map { i ->
+            val row=rows.getJSONObject(i)
+            Edition(row.getString("title"),row.getString("id"))
+        }
+    }
+    fun saveEditions(dir:File,values:List<Edition>) {
+        require(values.size<=TorrentEngine.maxBooks)
+        val rows=org.json.JSONArray()
+        values.forEach { rows.put(JSONObject().put("title",it.title).put("id",it.id)) }
+        atomic(File(dir,"editions.json"),rows.toString().encodeToByteArray())
+    }
     private val hashFormat = Regex("[0-9a-f]{40}")
     private val keyFormat = Regex("[0-9a-f]{40}(-[0-9a-f]{64})?")
     fun selectionKey(hash: String, selected: Set<String>?): String {
         require(hashFormat.matches(hash))
         if (selected == null) return hash
-        require(selected.isNotEmpty() && selected.size <= SharedAudioRules.MAX_FILES && selected.all {
+        require(selected.isNotEmpty() && selected.size <= TorrentEngine.maxAudioFiles && selected.all {
             it.length in 1..2048 && it.none { c -> c.isISOControl() || c == '\\' } &&
                 it.split('/').none { part -> part.isEmpty() || part == "." || part == ".." }
         }) { "Некорректный выбор файлов" }
@@ -86,8 +104,8 @@ internal object TorrentJobs {
                 if (state != null && !state.isFinished) return@withLock
                 val editionFile = File(dir,"edition")
                 if (editionFile.isFile) {
-                    val edition = editionFile.readText()
-                    if (SharedAudioStore.library(c).any { it.editionId == edition }) return@withLock
+                    val existing = SharedAudioStore.library(c).map { it.editionId }.toSet()
+                    if (editions(dir).let{it.isNotEmpty() && it.all{row->row.id in existing}}) return@withLock
                     check(editionFile.delete())
                 }
                 if (bytes != null) atomic(File(dir,"book.torrent"),bytes)

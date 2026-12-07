@@ -51,10 +51,15 @@ internal object RutorCatalog {
     internal fun coverFromPage(html: String, page: String): String {
         val doc = Jsoup.parse(html,page)
         val candidates = mutableListOf<String>()
-        val images = doc.select("#details img, #content img[align=left], img.cover, img[itemprop=image]")
-        for (img in images) for (attr in listOf("data-src","data-original","src"))
+        val images = doc.select("#details img, #content img[align=left], #content img[align=right], img.cover, img[itemprop=image], .torrent-description img, #description img")
+        for (img in images) for (attr in listOf("data-src","data-lazy-src","data-original","src"))
             candidates += img.absUrl(attr)
-        candidates += doc.select("meta[property=og:image], meta[name=twitter:image]").map { it.absUrl("content") }
+        candidates += doc.select("meta[property=og:image], meta[name=twitter:image], link[rel=image_src]").map {
+            it.absUrl(if(it.tagName()=="link") "href" else "content")
+        }
+        // Some descriptions wrap their poster in a full-size image link.
+        candidates += doc.select("#details a[href], #description a[href]").map { it.absUrl("href") }
+            .filter { it.substringBefore('?').lowercase().let{p->p.endsWith(".jpg")||p.endsWith(".jpeg")||p.endsWith(".png")||p.endsWith(".webp")} }
         return candidates.firstOrNull { url ->
             NetworkAddressRules.accepts(url) && !isBadCoverUrl(url) &&
                 listOf("avatar","smil","sprite","banner","counter","pixel","/icon","/rating").none { url.contains(it,true) }

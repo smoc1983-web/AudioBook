@@ -12,6 +12,30 @@ import org.libtorrent4j.swig.torrent_flags_t
 
 internal object TorrentEngine {
     const val maxMetadata = 4 * 1024 * 1024
+    const val maxAudioFiles = 5000
+    const val maxBooks = 256
+    const val spaceReserve = 64L * 1024 * 1024
+    data class BookGroup(val title: String, val tracks: List<Track>)
+    fun groups(title: String, tracks: List<Track>): List<BookGroup> {
+        require(tracks.isNotEmpty())
+        val folders = tracks.map { it.path.substringBeforeLast('/', "").split('/').filter(String::isNotEmpty) }
+        val common = folders.first().takeWhileIndexed { index, part -> folders.all { it.getOrNull(index) == part } }.size
+        val grouped = tracks.groupBy { it.path.split('/').dropLast(1).getOrNull(common).orEmpty() }
+        require(grouped.size <= maxBooks) { "В раздаче больше 256 папок книг. Выберите отдельную папку." }
+        if(grouped.size == 1) return listOf(BookGroup(title,tracks))
+        return grouped.entries.sortedWith { x,y -> SharedAudioRules.compare(x.key,y.key) }.map { (folder,files) ->
+            BookGroup(if(folder.isBlank()) title else folder, files)
+        }
+    }
+    private inline fun <T> List<T>.takeWhileIndexed(predicate: (Int,T)->Boolean): List<T> {
+        var count=0
+        while(count<size && predicate(count,this[count])) count++
+        return take(count)
+    }
+    fun requiredSpace(total: Long, remaining: Long): Long {
+        require(total>=0 && remaining in 0..total)
+        return Math.addExact(Math.addExact(total,remaining),spaceReserve)
+    }
     private val extensions = setOf("mp3","m4b","m4a","aac","flac","ogg","opus","wav")
     private val hexHash = Regex("[a-f0-9]{40}")
 
@@ -76,8 +100,8 @@ internal object TorrentEngine {
         }
         require(selected == null || audio.map { it.path }.toSet() == selected) { "Выбранные аудиофайлы отсутствуют в раздаче" }
         require(audio.isNotEmpty()) { "В раздаче нет поддерживаемых аудиофайлов" }
-        require(audio.size <= SharedAudioRules.MAX_FILES && audio.sumOf { it.size } <= SharedAudioRules.MAX_BOOK) {
-            "Для одной книги поддерживаются до 128 аудиофайлов общим размером до 8 ГиБ"
+        require(audio.size <= maxAudioFiles) {
+            "Больше 5000 аудиофайлов. Выберите отдельную книгу или папку."
         }
         return audio.sortedWith { a,b -> SharedAudioRules.compare(a.path,b.path) }
     }
@@ -105,7 +129,7 @@ internal object TorrentEngine {
         require(payload.isDirectory || payload.mkdirs()) { "Не удалось создать папку загрузки" }
         val total = audio.sumOf { it.size }
         val remaining = audio.sumOf { (it.size - File(payload,it.path).length()).coerceAtLeast(0) }
-        require(payload.usableSpace > total + remaining) { "Недостаточно места для загрузки и импорта книги" }
+        require(payload.usableSpace >= requiredSpace(total,remaining)) { "Недостаточно места для загрузки и импорта книги" }
         val priorities = Array(info.numFiles()) { Priority.IGNORE }
         audio.forEach { priorities[it.index] = Priority.DEFAULT }
         val session = SessionManager()
