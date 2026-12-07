@@ -129,13 +129,15 @@ internal fun AbBottomNavigation(page: AppPage, theme: AbTheme, navigate: (AppPag
                 .semantics { selected=page==target;role=androidx.compose.ui.semantics.Role.Tab }
                 .heightIn(min=56.dp).clickable {navigate(target)}.padding(vertical=6.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                AbIcon(icon,if(page==target) theme.accent else theme.muted)
+                if(theme.id==HolidayAppearance.ID)AbHolidayIcon(icon,Modifier.size(32.dp))
+                else AbIcon(icon,if(page==target) theme.accent else theme.muted)
                 Text(label,color=if(page==target) theme.accent else theme.muted,fontSize=10.sp,fontWeight=FontWeight.Medium)
             }
         }
         Column(Modifier.weight(1f).clip(RoundedCornerShape(17.dp)).heightIn(min=56.dp).clickable(onClick=onSettings).padding(vertical=6.dp),
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            AbIcon(AbIcon.SETTINGS,theme.muted)
+            if(theme.id==HolidayAppearance.ID)AbHolidayIcon(AbIcon.SETTINGS,Modifier.size(32.dp))
+            else AbIcon(AbIcon.SETTINGS,theme.muted)
             Text("Настройки",color=theme.muted,fontSize=10.sp,fontWeight=FontWeight.Medium)
         }
     }

@@ -79,7 +79,7 @@ internal fun TorrentResultCard(book: RutorBook, expanded: Boolean, contents: Tor
 
 // Browse one folder at a time; selection always uses the exact validated paths in the metadata.
 @Composable
-private fun TorrentFolderBrowser(files: List<TorrentEntry>, theme: AbTheme, enabled: Boolean,
+internal fun TorrentFolderBrowser(files: List<TorrentEntry>, theme: AbTheme, enabled: Boolean,
     download: (String, Set<String>) -> Unit) {
     val context = LocalContext.current
     var folder by remember(files) { mutableStateOf("") }
@@ -95,7 +95,8 @@ private fun TorrentFolderBrowser(files: List<TorrentEntry>, theme: AbTheme, enab
         AbButton("На папку выше",theme) { folder = folder.substringBeforeLast('/',"") }
         Text(folder,color=theme.muted,fontSize=12.sp)
         val selection = paths(children)
-        AbButton("Скачать папку",theme,enabled=enabled && selection.isNotEmpty()) {
+        if(selection.size>TorrentEngine.maxAudioFiles)Text("Выберите вложенную папку: больше 5000 аудиофайлов",color=theme.muted)
+        AbButton("Скачать папку",theme,enabled=enabled && selection.size in 1..TorrentEngine.maxAudioFiles) {
             download(folder.substringAfterLast('/'),selection)
         }
     }
@@ -108,7 +109,7 @@ private fun TorrentFolderBrowser(files: List<TorrentEntry>, theme: AbTheme, enab
                     Text(Formatter.formatFileSize(context,entries.sumOf { it.bytes }),color=theme.muted,fontSize=12.sp)
                 }
                 val selection = paths(entries)
-                AbButton("Скачать папку: " + name,theme,enabled=enabled && selection.isNotEmpty()) {
+                AbButton("Скачать папку: " + name,theme,enabled=enabled && selection.size in 1..TorrentEngine.maxAudioFiles) {
                     download(name,selection)
                 }
             }

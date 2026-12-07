@@ -93,6 +93,7 @@ internal class SharedImportModel:ViewModel() {
 class SharedAudioImportActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        HolidayAppearance.applyOnce(this)
         val model=ViewModelProvider(this)[SharedImportModel::class.java]
         model.attach(applicationContext,intent)
         setContent {
@@ -129,7 +130,9 @@ class SharedAudioImportActivity:ComponentActivity() {
 @Composable
 internal fun SharedImportScreen(s:SharedImportState,theme:AbTheme,title:(String)->Unit,move:(Int,Int)->Unit,
     start:()->Unit,cancel:()->Unit,pick:()->Unit,library:()->Unit,close:()->Unit) {
-    Column(Modifier.fillMaxSize().background(theme.background).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(theme.background)) {
+    if(theme.id==HolidayAppearance.ID)AbThemeBackdrop(theme,null,Modifier.fillMaxSize())
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text("Импорт аудиокниги",color=theme.text,fontSize=24.sp)
         Text("Копия сохранится в Audiobook. Оригиналы не удаляются. При удалении приложения его внутренняя копия будет удалена.",color=theme.muted)
         val result=s.result
@@ -160,5 +163,6 @@ internal fun SharedImportScreen(s:SharedImportState,theme:AbTheme,title:(String)
             if(s.error.isNotBlank())Text(s.error,color=theme.text)
         }
         AbButton("Закрыть",theme,onClick=close)
+    }
     }
 }

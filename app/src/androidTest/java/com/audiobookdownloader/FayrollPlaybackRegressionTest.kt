@@ -48,7 +48,9 @@ class FayrollPlaybackRegressionTest {
             .putFloat("playback_speed",1f).putInt("release_notes_seen_code",BuildConfig.VERSION_CODE).commit()
         context.getSharedPreferences("preview_updates",0).edit().putBoolean("auto",false).commit()
         try{
-            ActivityScenario.launch(MainActivity::class.java).use{
+            // Keep a real foreground activity for Android's service rules, but do not
+            // start unrelated Internet/WebView work during this local playback test.
+            ActivityScenario.launch(PlaybackFixtureActivity::class.java).use{
                 try{
                     for((i,name) in names.withIndex()){
                         val number=when(i){in 0..9->i+1;in 10..12->11;in 13..16->12;else->13}

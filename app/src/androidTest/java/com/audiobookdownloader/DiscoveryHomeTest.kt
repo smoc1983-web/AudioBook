@@ -16,6 +16,51 @@ import org.junit.runner.RunWith
 class DiscoveryHomeTest {
     @get:Rule val compose=createComposeRule()
     private val context=ApplicationProvider.getApplicationContext<Context>()
+    @Test fun homeUsesEnabledSourcesInsteadOfSingleSearchFilter(){
+        val prefs=context.getSharedPreferences("qa-discovery-source-selection",0)
+        try {
+            prefs.edit().putBoolean("predanie_source_added",true)
+                .putStringSet("search_enabled_sources",setOf("Bookinfo","Книгоблуд"))
+                .putString("search_source","Bookinfo").commit()
+            val sources=abDiscoverySources(prefs)
+            assertEquals(setOf("Bookinfo","Книгоблуд"),sources.toSet())
+            assertEquals(listOf("Книгоблуд"),abDiscoveryPending(
+                mapOf("Bookinfo" to SiteSearchResult(emptyList(),"timeout")),sources))
+            assertEquals(2,abDiscoveryPending(emptyMap(),AbBookSources.searchOrder).size)
+        }finally{prefs.edit().clear().commit()}
+    }
+    @Test fun homeCardsIncludeOtherSitesEvenWithLargeFirstCatalogue(){
+        val sources=listOf("Bookinfo","Книгоблуд")
+        val many=(1..24).map{BookLink("Bookinfo volume $it","https://bookinfo.net/qa/books/$it")}
+        val other=BookLink("Книга другого сайта","https://mob.knigoblud.club/qa")
+        val cards=abDiscoveryCards(mapOf(sources[0] to SiteSearchResult(many),
+            sources[1] to SiteSearchResult(listOf(other))),sources)
+        assertTrue(cards.any{it.url==other.url})
+        assertTrue(cards.size<=18)
+    }
+    @Test(timeout=90000) fun actualParallelCataloguesFinishAndAdvanceAfterEmptySite(){
+        val sites=listOf("Bookinfo","Книгоблуд",AbBookSources.AUDIO_ONLINE)
+        var reports by mutableStateOf<Map<String,SiteSearchResult>>(emptyMap())
+        val navigated=mutableListOf<String>()
+        compose.setContent {
+            AbDiscoveryLoaders(reports,sites,navigate={web,home->
+                navigated.add(home)
+                val html=when(home){
+                    AbBookSources.home("Bookinfo")->"""<html><body><main><article class="book-card"><h2><a href="https://bookinfo.net/fiction/qa/fixture">Контрольная книга каталога</a></h2></article></main></body></html>"""
+                    AbBookSources.home(AbBookSources.AUDIO_ONLINE)->"""<html><body><main><article class="shortstory"><h2><a href="https://audiokniga-online.ru/1234-test.html">Контрольная аудиокнига</a></h2></article></main></body></html>"""
+                    else->"<html><body>Нет карточек</body></html>"
+                }
+                web.loadDataWithBaseURL(home,html,"text/html","UTF-8",null)
+            }){site,result->reports=reports+(site to result)}
+        }
+        compose.waitUntil(75000){reports.size==sites.size}
+        compose.runOnIdle {
+            assertEquals(sites.map{AbBookSources.home(it)}.toSet(),navigated.toSet())
+            assertEquals(3,navigated.size)
+            assertTrue(reports.getValue("Bookinfo").books.isNotEmpty())
+            assertTrue(reports.getValue("Книгоблуд").books.isEmpty())
+        }
+    }
     @Test fun failedRefreshKeepsStoredCardsAndOffersRetry(){
         val site="Bookinfo"
         val old=BookLink("Сохранённая книга QA","https://bookinfo.net/qa/books/old")

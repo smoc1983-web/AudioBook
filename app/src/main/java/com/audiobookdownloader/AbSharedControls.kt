@@ -145,7 +145,10 @@ internal fun AbIconButton(icon: AbIcon, label: String, theme: AbTheme,
             else Modifier.clip(RoundedCornerShape(16.dp)))
         .semantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button }
         .clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
-        AbIcon(icon, if (!enabled) theme.muted.copy(alpha=.4f) else if (active) theme.onAccent else theme.text)
+        if(theme.id==HolidayAppearance.ID && enabled && (icon==AbIcon.PLAY || icon==AbIcon.PAUSE))
+            AbHolidayIcon(icon,Modifier.size(if(active)40.dp else 30.dp))
+        else AbIcon(icon, if (!enabled) theme.muted.copy(alpha=.4f) else if (active) theme.onAccent
+            else if(theme.id==HolidayAppearance.ID)theme.accent else theme.text)
     }
 }
 
@@ -190,7 +193,9 @@ internal fun AbChips(labels: List<String>, selected: Int, theme: AbTheme, onSele
 @Composable
 internal fun AbHeading(title: String, theme: AbTheme, count: String = "", onClick: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top=10.dp,bottom=12.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(title,color=theme.text,fontSize=19.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+        Text(title,color=if(theme.id==HolidayAppearance.ID)theme.accent else theme.text,fontSize=19.sp,
+            fontFamily=if(theme.id==HolidayAppearance.ID)androidx.compose.ui.text.font.FontFamily.Serif else null,
+            fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
         if(count.isNotBlank()) Text(count,color=theme.accent,fontSize=12.sp,
             modifier=if(onClick==null) Modifier else Modifier.clickable(onClick=onClick).padding(8.dp))
     }

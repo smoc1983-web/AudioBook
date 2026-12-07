@@ -92,6 +92,7 @@ internal data class SharedImportResult(val book:ImportedAudioBook,val duplicate:
 
 internal object SharedAudioStore {
     private const val MANIFEST=".import.json"
+    private const val MAX_MANIFEST=4*1024*1024
     private const val OWNER="Audiobook shared audio staging 1"
     private val operation=Mutex()
     private fun root(c:Context)=File(c.filesDir,"imported-audio-v1").canonicalFile.also {
@@ -104,23 +105,23 @@ internal object SharedAudioStore {
     internal fun encode(book:ImportedAudioBook):String=JSONObject().put("schema",1).put("digest",book.digest).put("title",book.title)
         .put("files",JSONArray().apply{book.files.forEach{r->put(JSONObject().put("name",r.name).put("original",r.original).put("bytes",r.bytes).put("sha",r.sha))}}).toString()
     internal fun decode(raw:String,digest:String):ImportedAudioBook {
-        require(raw.length<=256*1024&&!raw.contains('\u0000'))
+        require(raw.length<=MAX_MANIFEST&&!raw.contains('\u0000'))
         val tokens=org.json.JSONTokener(raw);val o=tokens.nextValue() as JSONObject;require(tokens.nextClean()=='\u0000')
         require(o.get("schema")==1&&o.getString("digest")==digest)
         val title=o.getString("title");require(title.isNotBlank()&&title.length<=160&&title.trim()==title&&title.none{it.code<32||it in "/\\:*?\"<>|"})
-        val rows=o.getJSONArray("files");require(rows.length() in 1..SharedAudioRules.MAX_FILES)
+        val rows=o.getJSONArray("files");require(rows.length() in 1..SharedAudioRules.MAX_TORRENT_FILES)
         val files=(0 until rows.length()).map{index->val r=rows.getJSONObject(index);val name=r.getString("name")
-            val ext=name.substringAfterLast('.',"");require(name==SharedAudioRules.filename(index,"Глава",ext))
+            val ext=name.substringAfterLast('.',"");require(name==SharedAudioRules.filename(index,"Глава",ext,true))
             val bytes=r.getLong("bytes");require(r.get("bytes") is Number&&(r.get("bytes") as Number).toDouble()==bytes.toDouble()&&bytes in 1..SharedAudioRules.MAX_FILE)
             val original=r.getString("original");require(original.length<=100)
             ImportedAudioFile(name,original,bytes,r.getString("sha"))
         }
-        require(files.sumOf{it.bytes}<=SharedAudioRules.MAX_BOOK&&SharedAudioRules.bundle(files.map{it.sha})==digest)
+        require(SharedAudioRules.bundle(files.map{it.sha},true)==digest)
         return ImportedAudioBook(digest,title,files)
     }
     private fun read(c:Context,folder:File):ImportedAudioBook {
         require(folder.parentFile?.canonicalFile==root(c)&&folder.canonicalFile==File(root(c),folder.name))
-        val file=child(folder,MANIFEST);require(file.isFile&&file.length() in 1..256*1024)
+        val file=child(folder,MANIFEST);require(file.isFile&&file.length() in 1..MAX_MANIFEST.toLong())
         return decode(file.readText(),folder.name)
     }
     fun owns(c:Context,book:LibraryBook):Boolean=try{read(c,book.folder).edition==book.editionId}catch(_:Exception){false}
@@ -202,8 +203,9 @@ internal object SharedAudioStore {
         error("Не удалось подобрать отдельное название. Измените название книги.")
     }
     suspend fun import(c:Context,inputs:List<SharedAudioInput>,requested:String,cancel:SharedImportCancellation,progress:(Int,Long)->Unit):SharedImportResult {
-        require(inputs.isNotEmpty()&&inputs.size<=SharedAudioRules.MAX_FILES&&requested.isNotBlank())
-        if(inputs.all { it.torrentFile != null }) operation.lock()
+        val torrent=inputs.all { it.torrentFile != null }
+        require(inputs.isNotEmpty()&&inputs.size<=(if(torrent)SharedAudioRules.MAX_TORRENT_FILES else SharedAudioRules.MAX_FILES)&&requested.isNotBlank())
+        if(torrent) operation.lock()
         else check(operation.tryLock()){"Другой импорт ещё выполняется. Дождитесь завершения."}
         var stage:File?=null
         try {return withContext(Dispatchers.IO) {
@@ -215,16 +217,16 @@ internal object SharedAudioStore {
             var bytes=0L;var lastProgress=0L
             val files=inputs.mapIndexed{index,input->
                 ensure();val temp=child(pending,"$index.part")
-                val copied=copy(c,input,temp,cancel,ensure){n->require(bytes+n<=SharedAudioRules.MAX_BOOK){"Книга превышает 8 ГиБ"};val now=android.os.SystemClock.elapsedRealtime();if(now-lastProgress>=100){ensure();progress(index,n);lastProgress=now}}
+                val copied=copy(c,input,temp,cancel,ensure){n->require(torrent||bytes+n<=SharedAudioRules.MAX_BOOK){"Книга превышает 8 ГиБ"};val now=android.os.SystemClock.elapsedRealtime();if(now-lastProgress>=100){ensure();progress(index,n);lastProgress=now}}
                 bytes+=copied.first
                 val validation=ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY).use{AbDownloadedAudio.inspectDescriptor(it.fileDescriptor,copied.first)}
                 require(validation.valid){validation.error}
                 val prefix=temp.inputStream().use{stream->ByteArray(16).let{b->val n=stream.read(b);b.copyOf(n.coerceAtLeast(0))}}
                 val ext=SharedAudioRules.extension(prefix,validation.format)
-                val name=SharedAudioRules.filename(index,"Глава",ext);check(temp.renameTo(child(pending,name)))
+                val name=SharedAudioRules.filename(index,"Глава",ext,torrent);check(temp.renameTo(child(pending,name)))
                 ImportedAudioFile(name,input.name,copied.first,copied.second)
             }
-            val digest=SharedAudioRules.bundle(files.map{it.sha});val marker="import:"+digest;val edition=ChapterIdentity.edition("",marker)
+            val digest=SharedAudioRules.bundle(files.map{it.sha},torrent);val marker="import:"+digest;val edition=ChapterIdentity.edition("",marker)
             val destination=path(c,digest)
             ensure()
             val existing=if(destination.exists())read(c,destination) else null

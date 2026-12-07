@@ -59,6 +59,52 @@ class TorrentEngineTest {
         return out.toByteArray()
     }
 
+    @Test fun largeCycleGroupsFilesAndChecksSpaceWithoutEightGibLimit() {
+        val audio=(1..9).flatMap { book -> (1..25).map { chapter ->
+            TorrentEngine.Track((book-1)*25+chapter,"Cycle/Book $book/$chapter.mp3",45_000_000L)
+        }}
+        val groups=TorrentEngine.groups("Cycle",audio)
+        assertEquals(9,groups.size)
+        assertEquals((1..9).map{"Book $it"},groups.map{it.title})
+        assertEquals(audio.size,groups.sumOf{it.tracks.size})
+        assertEquals(25,groups.first().tracks.size)
+        assertTrue(audio.sumOf{it.size}>SharedAudioRules.MAX_BOOK)
+        assertEquals(audio.sumOf{it.size}*2+TorrentEngine.spaceReserve,TorrentEngine.requiredSpace(audio.sumOf{it.size},audio.sumOf{it.size}))
+        assertEquals(1,TorrentEngine.groups("Single book",audio.take(25)).size)
+        val paths=(1..5000).map{"Book/$it.mp3"}.toSet()
+        assertTrue(TorrentJobs.selectionKey("a".repeat(40),paths).isNotBlank())
+        assertTrue(runCatching{TorrentJobs.selectionKey("a".repeat(40),paths+"Book/5001.mp3")}.isFailure)
+    }
+
+    @Test fun largeTorrentManifestRoundTripsAndEditionsPersist() {
+        val records=(0 until 129).map { i ->
+            ImportedAudioFile(SharedAudioRules.filename(i,"Глава","mp3",true),"Chapter $i",80_000_000L,ChapterIdentity.hash("chapter $i"))
+        }
+        val digest=SharedAudioRules.bundle(records.map{it.sha},true)
+        val book=ImportedAudioBook(digest,"Large book",records)
+        assertEquals(book,SharedAudioStore.decode(SharedAudioStore.encode(book),digest))
+        val root=File(context.cacheDir,"qa-editions-"+UUID.randomUUID()).apply{mkdirs()}
+        try {
+            val editions=listOf(TorrentJobs.Edition("Book 1",book.edition),TorrentJobs.Edition("Book 2","other"))
+            TorrentJobs.saveEditions(root,editions)
+            assertEquals(editions,TorrentJobs.editions(root))
+        }finally{root.deleteRecursively()}
+    }
+
+    @Test fun torrentSearchHistoryIsIndependentAndDeduplicated() {
+        val name="qa-torrent-history-"+UUID.randomUUID()
+        val prefs=context.getSharedPreferences(name,0)
+        try {
+            AbQueryHistory.add(prefs,"Книга 1")
+            AbQueryHistory.add(prefs,"Книга 2")
+            AbQueryHistory.add(prefs,"книга 1")
+            assertEquals(listOf("книга 1","Книга 2"),AbQueryHistory.read(prefs))
+            assertEquals(listOf("Книга 2"),AbQueryHistory.suggestions(AbQueryHistory.read(prefs),"2"))
+            AbQueryHistory.clear(prefs)
+            assertTrue(AbQueryHistory.read(prefs).isEmpty())
+        }finally{prefs.edit().clear().commit()}
+    }
+
     @Test fun ownSwarmDownloadsAudioImportsItAndPlaysIt() = runBlocking {
         val name = "bt-" + UUID.randomUUID()
         val wave = wav()
@@ -175,6 +221,8 @@ class TorrentEngineTest {
         val html = """<img src="/logo.png"><table id="details"><tr><td><img src="/avatar.png"><img data-src="//images.example.org/cover.jpg" src="/placeholder.png"></td></tr></table>"""
         assertEquals("https://images.example.org/cover.jpg",RutorCatalog.coverFromPage(html,page))
         assertEquals("",RutorCatalog.coverFromPage("<img src='/logo.png'>",page))
+        val alternatives="""<div id="description"><img data-lazy-src="https://images.example.org/one.jpg"><a href="https://images.example.org/two.png">image</a></div>"""
+        assertEquals(listOf("https://images.example.org/one.jpg","https://images.example.org/two.png"),RutorCatalog.coverCandidates(alternatives,page))
     }
 
     @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {
