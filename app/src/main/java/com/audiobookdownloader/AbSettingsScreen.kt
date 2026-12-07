@@ -317,7 +317,7 @@ internal fun AbSettingsDialog(data: AbScreenData,prefs: android.content.SharedPr
             Text(if(theme.id==HolidayAppearance.ID) "Праздничный фон · Новогодний камин"
                 else if(data.backgroundUri==null) "Стандартный фон · ${theme.name}" else "Выбран фон из галереи",
                 color=theme.muted,fontSize=12.sp)
-            Text("Можно менять тему и фон независимо. При выборе другой темы ваш фон сохранится.",
+            if(theme.id!=HolidayAppearance.ID)Text("Можно менять тему и фон независимо. При выборе другой темы ваш фон сохранится.",
                 color=theme.muted,fontSize=12.sp,lineHeight=18.sp)
             if(theme.id==HolidayAppearance.ID)
                 Text("Ваш прежний фон сохранён и снова будет виден после выбора другой темы.",color=theme.muted,fontSize=12.sp)

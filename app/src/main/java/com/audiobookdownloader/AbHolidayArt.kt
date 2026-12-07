@@ -37,7 +37,8 @@ internal fun AbHolidayIcon(icon:AbIcon,modifier:Modifier=Modifier) {
     }
     if(index<0){AbIcon(icon,Color(0xFFFFD88B),modifier);return}
     val context=LocalContext.current
-    val image=remember(index){HolidayAtlas.icons(context)[index].asImageBitmap()}
+    val image=remember(index){runCatching{HolidayAtlas.icons(context)[index].asImageBitmap()}.getOrNull()}
+    if(image==null){AbIcon(icon,Color(0xFFFFD88B),modifier);return}
     Box(modifier.clip(if(index==2)CircleShape else RoundedCornerShape(8.dp))) {
         Image(image,null,Modifier.fillMaxSize())
         if(icon==AbIcon.PAUSE) Canvas(Modifier.fillMaxSize()) {
