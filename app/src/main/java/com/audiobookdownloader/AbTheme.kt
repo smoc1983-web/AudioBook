@@ -131,8 +131,8 @@ internal fun Modifier.abGlass(theme: AbTheme, radius: Int = 18, field: Boolean =
         val fill=if(opaque)base.copy(alpha=1f) else if(theme.cardOpacity>=0)base.copy(alpha=theme.cardOpacity) else base
         val surface=if(holiday)Brush.verticalGradient(listOf(
             if(primary)Color(0xFFB3432C) else fill,
-            if(primary)Color(0xFF671619) else Color(0xEC101C16),
-            if(primary)Color(0xFF3D0C10) else Color(0xD92C170E)))
+            if(primary)Color(0xFF671619) else Color(0xFF101C16).copy(alpha=fill.alpha),
+            if(primary)Color(0xFF3D0C10) else Color(0xFF2C170E).copy(alpha=fill.alpha)))
             else Brush.verticalGradient(listOf(fill,
             fill.copy(alpha=if(opaque)1f else (fill.alpha-.025f).coerceAtLeast(if(theme.cardOpacity<0).86f else .60f)),fill))
         val sheen=Brush.verticalGradient(
