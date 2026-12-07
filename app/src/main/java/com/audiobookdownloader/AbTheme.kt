@@ -89,6 +89,10 @@ internal val AbGlassThemes = listOf(
 
 internal fun abTheme(skin: Int): AbTheme = AbGlassThemes.firstOrNull {it.id==skin} ?: AbGlassThemes[1]
 
+internal fun abAppearanceTheme(prefs: android.content.SharedPreferences, skin: Int = abReadGlassSkin(prefs)) =
+    abTheme(skin).copy(dim=prefs.getFloat("appearance_dim",0f).coerceIn(0f,.8f),
+        cardOpacity=prefs.getFloat("appearance_card_opacity",-1f).let { if(it < 0f) -1f else it.coerceIn(.65f,1f) })
+
 internal fun abReadGlassSkin(prefs: android.content.SharedPreferences): Int {
     if(prefs.contains("glass_theme"))return prefs.getInt("glass_theme",2).takeIf {it in 1..10} ?: 2
     // Preserve light/dark preference when retiring the old theme collection.
