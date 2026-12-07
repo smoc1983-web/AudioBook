@@ -43,8 +43,10 @@ jobs:
                   with bundle.open(f"lib/{abi}/libtorrent4j.so") as native:
                       assert native.read(4) == b"\x7fELF", abi
           PYTHON
+      - name: Validate release packaging script syntax
+        run: python3 -m py_compile scripts/package-test-release.py
       - name: Measure and verify ARM64 and x86_64 APKs
-        if: github.head_ref == 'qa/apk-abi-optimization-20261206'
+        if: (github.head_ref == 'qa/apk-abi-optimization-20261206' || github.head_ref == 'qa/signed-arm64-20261206')
         run: |
           set -euo pipefail
           mkdir -p abi-audit
@@ -76,7 +78,7 @@ jobs:
           print(json.dumps(report, indent=2))
           PYTHON
       - name: Upload ABI size evidence
-        if: always() && github.head_ref == 'qa/apk-abi-optimization-20261206'
+        if: always() && (github.head_ref == 'qa/apk-abi-optimization-20261206' || github.head_ref == 'qa/signed-arm64-20261206')
         uses: actions/upload-artifact@v4
         with:
           name: audiobook-abi-size-audit
@@ -138,7 +140,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           script: bash tools/tests/search-download-qa.sh
         env:
-          ORG_GRADLE_PROJECT_audiobookNativeAbi: ${{ github.head_ref == 'qa/apk-abi-optimization-20261206' && 'x86_64' || 'universal' }}
+          ORG_GRADLE_PROJECT_audiobookNativeAbi: ${{ (github.head_ref == 'qa/apk-abi-optimization-20261206' || github.head_ref == 'qa/signed-arm64-20261206') && 'x86_64' || 'universal' }}
       - name: Refactor regressions and download recovery across emulator reboot
         if: github.head_ref == 'refactor/bookinfo-scripts-20261125'
         uses: reactivecircus/android-emulator-runner@v2

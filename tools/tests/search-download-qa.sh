@@ -12,9 +12,14 @@ run_suite() {
   mkdir -p "$result"
   local selected="com.audiobookdownloader.${classes//,/,com.audiobookdownloader.}"
   adb logcat -c
+  adb logcat -b crash -c
   if ! GITHUB_RUN_NUMBER=104 gradle :app:connectedDebugAndroidTest -PaudiobookChannel=test \
       "-Pandroid.testInstrumentationRunnerArguments.class=$selected" --max-workers=2 --console=plain; then
     failed=1
+    # Capture crash evidence before subsequent suites clear the buffers.
+    adb logcat -b crash -d -v threadtime > "$result/crash.txt" || true
+    adb logcat -d -v threadtime -s AndroidRuntime:E DEBUG:E libc:F ActivityManager:W '*:S' > "$result/process-errors.txt" || true
+    cat "$result/crash.txt"
   fi
   if [[ -d app/build/outputs/androidTest-results/connected/debug ]]; then
     cp -R app/build/outputs/androidTest-results/connected/debug "$result/"

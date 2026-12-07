@@ -82,6 +82,10 @@ jobs:
           GITHUB_RUN_NUMBER="$TEST_NUMBER" gradle :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease -PaudiobookChannel=test --max-workers=2 --console=plain
           python3 scripts/check-android-lint.py app/build/reports/lint-results-release.xml
           python3 scripts/package-test-release.py
+      - name: Build and verify signed compact ARM64 phone candidate
+        run: |
+          GITHUB_RUN_NUMBER="$TEST_NUMBER" gradle :app:assembleRelease -PaudiobookChannel=test -PaudiobookNativeAbi=arm64-v8a --max-workers=2 --console=plain
+          TEST_PACKAGE_ABI=arm64-v8a python3 scripts/package-test-release.py
       - name: Confirm previous Test APK can be replaced without signer rotation
         if: env.TEST_BASE_TAG != ''
         env:
@@ -123,19 +127,21 @@ jobs:
         run: |
           test -s dist-test/Audiobook-Test.apk
           test -s dist-test/test-update.json
+          test -s dist-test/Audiobook-Test-arm64-v8a.apk
+          test -s dist-test/test-arm64-v8a-update.json
           if gh release view "$TEST_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Refusing to replace an existing test release" >&2
             exit 1
           fi
           gh release create "$TEST_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Audiobook Test 4.2.$TEST_NUMBER" --notes-file dist-test/release-notes.md
-          gh release upload "$TEST_TAG" dist-test/Audiobook-Test.apk dist-test/test-update.json --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TEST_TAG" dist-test/Audiobook-Test.apk dist-test/test-update.json dist-test/Audiobook-Test-arm64-v8a.apk dist-test/test-arm64-v8a-update.json --repo "$GITHUB_REPOSITORY"
           python3 - <<'PY'
           import hashlib,json,os,subprocess,time
           from pathlib import Path
           tag=os.environ["TEST_TAG"]
           repo=os.environ["GITHUB_REPOSITORY"]
           root=Path("dist-test")
-          names=("Audiobook-Test.apk","test-update.json")
+          names=("Audiobook-Test.apk","test-update.json","Audiobook-Test-arm64-v8a.apk","test-arm64-v8a-update.json")
           expected={name:("sha256:"+hashlib.sha256((root/name).read_bytes()).hexdigest()) for name in names}
           for attempt in range(10):
             # Draft releases cannot be fetched from /releases/tags/{tag};
@@ -167,6 +173,7 @@ jobs:
             app/build/test-results/
             app/build/outputs/androidTest-results/
             dist-test/test-update.json
+            dist-test/test-arm64-v8a-update.json
             dist-test/performance/
           if-no-files-found: warn
           retention-days: 14
