@@ -33,7 +33,7 @@ final class BackgroundUpdateTransfer {
     }
     static PreviewUpdater.Release decode(String receipt,String notes)throws Exception {
         JSONObject json=new JSONObject(receipt);
-        PreviewUpdater.Release result=new PreviewUpdater.Release(new GitHubReleaseCatalog.Release(json.getJSONObject("release")).rules(json.getString("metadata")));
+        PreviewUpdater.Release result=new PreviewUpdater.Release(GitHubReleaseCatalog.fromReceipt(json).rules(json.getString("metadata")));
         result.receipt=receipt;result.notes=notes;return result;
     }
     PreviewUpdater.Release pending(){

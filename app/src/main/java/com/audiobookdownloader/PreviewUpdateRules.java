@@ -12,6 +12,11 @@ import org.jsoup.parser.Parser;
 /** Untrusted public GitHub metadata. Discovery, metadata and APK are bound to one channel/tag. */
 public final class PreviewUpdateRules {
     public static final String PACKAGE=BuildConfig.APPLICATION_ID;
+    static final String ARM64_APK="Audiobook-Test-arm64-v8a.apk";
+    static final String ARM64_METADATA="test-arm64-v8a-update.json";
+    static boolean testChannel(){return "test-v".equals(BuildConfig.UPDATE_PREFIX);}
+    static boolean prefersArm64(String[] abis){return testChannel() && abis!=null && abis.length>0 && "arm64-v8a".equals(abis[0]);}
+    static boolean validApk(String name){return BuildConfig.UPDATE_APK.equals(name)||(testChannel()&&ARM64_APK.equals(name));}
     public static final long MAX_APK=200L*1024*1024;
     private static final String ROOT=BuildConfig.UPDATE_ORIGIN+BuildConfig.UPDATE_REPOSITORY;
     public static final String FEED=ROOT+"/releases.atom";
@@ -30,7 +35,7 @@ public final class PreviewUpdateRules {
         sha256=json.getString("sha256").toLowerCase(Locale.ROOT);apk=json.getString("apk");
         certificateSha256=json.getString("certificateSha256").toLowerCase(Locale.ROOT);
         if(versionCode!=tagCode||size>MAX_APK||!sha256.matches("[0-9a-f]{64}")||
-            !certificateSha256.matches("[0-9a-f]{64}")||!BuildConfig.UPDATE_APK.equals(apk)||
+            !certificateSha256.matches("[0-9a-f]{64}")||!validApk(apk)||
             !versionName.equals("4.2."+(versionCode-100000))||versionCode<=100000)
             throw new IOException("Некорректное описание обновления или версия не совпала с тегом GitHub");
         // GitHub stores the complete APK; never follow arbitrary metadata URLs or old site parts.
@@ -50,7 +55,7 @@ public final class PreviewUpdateRules {
     }
     public static String assetUrl(String tag,String name)throws IOException {
         tagCode(tag);
-        if(!BuildConfig.UPDATE_METADATA.equals(name)&&!BuildConfig.UPDATE_APK.equals(name))throw new IOException("Неверное имя файла обновления");
+        if(!BuildConfig.UPDATE_METADATA.equals(name)&&!validApk(name)&&!(testChannel()&&ARM64_METADATA.equals(name)))throw new IOException("Неверное имя файла обновления");
         return ROOT+"/releases/download/"+tag+"/"+name;
     }
     /** Atom includes public prereleases, unlike /releases/latest, and requires no API token/quota. */
