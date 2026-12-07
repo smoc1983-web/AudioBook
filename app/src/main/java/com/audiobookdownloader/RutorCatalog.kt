@@ -48,17 +48,43 @@ internal object RutorCatalog {
             "https://rutor.info" + title.attr("href"))
     }.distinctBy { TorrentEngine.magnetHash(it.magnet) }
 
-    internal fun coverFromPage(html: String, page: String): String {
+    internal fun coverFromPage(html: String, page: String): String = coverCandidates(html,page).firstOrNull().orEmpty()
+
+    internal fun coverCandidates(html: String, page: String): List<String> {
         val doc = Jsoup.parse(html,page)
         val candidates = mutableListOf<String>()
-        val images = doc.select("#details img, #content img[align=left], img.cover, img[itemprop=image]")
-        for (img in images) for (attr in listOf("data-src","data-original","src"))
+        val images = doc.select("#details img, #content img[align=left], #content img[align=right], img.cover, img[itemprop=image], .torrent-description img, #description img")
+        for (img in images) for (attr in listOf("data-src","data-lazy-src","data-original","src"))
             candidates += img.absUrl(attr)
-        candidates += doc.select("meta[property=og:image], meta[name=twitter:image]").map { it.absUrl("content") }
-        return candidates.firstOrNull { url ->
+        candidates += doc.select("meta[property=og:image], meta[name=twitter:image], link[rel=image_src]").map {
+            it.absUrl(if(it.tagName()=="link") "href" else "content")
+        }
+        // Some descriptions wrap their poster in a full-size image link.
+        candidates += doc.select("#details a[href], #description a[href]").map { it.absUrl("href") }
+            .filter { it.substringBefore('?').lowercase().let{p->p.endsWith(".jpg")||p.endsWith(".jpeg")||p.endsWith(".png")||p.endsWith(".webp")} }
+        return candidates.filter { url ->
             NetworkAddressRules.accepts(url) && !isBadCoverUrl(url) &&
                 listOf("avatar","smil","sprite","banner","counter","pixel","/icon","/rating").none { url.contains(it,true) }
-        }.orEmpty()
+        }.distinct().take(6)
+    }
+
+    internal fun coverUrls(page:String):List<String> {
+        var connection:HttpURLConnection?=null
+        return try {
+            connection=SourceHttp.open(page,mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36","Accept" to "text/html,application/xhtml+xml","Referer" to "https://rutor.info/"),10000,10000)
+            if(connection.responseCode !in 200..299) return emptyList()
+            val out=java.io.ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer=ByteArray(8192)
+                while(true) {
+                    val count=input.read(buffer)
+                    if(count<0)break
+                    if(out.size()+count>2*1024*1024)return emptyList()
+                    out.write(buffer,0,count)
+                }
+            }
+            coverCandidates(out.toString("UTF-8"),connection.url.toString())
+        } catch(_:Exception){emptyList()} finally {connection?.disconnect()}
     }
 
     suspend fun search(query: String): List<RutorBook> = withContext(Dispatchers.IO) {

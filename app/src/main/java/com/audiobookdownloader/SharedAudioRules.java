@@ -5,7 +5,7 @@ import java.util.*;
 
 /** File names never choose a destination directory; content identifies an imported edition. */
 final class SharedAudioRules {
-    static final int MAX_FILES=128;
+    static final int MAX_FILES=128, MAX_TORRENT_FILES=5000;
     static final long MAX_FILE=2L*1024*1024*1024,MAX_BOOK=8L*1024*1024*1024;
     static boolean accepts(String value) {
         try {
@@ -20,11 +20,15 @@ final class SharedAudioRules {
         return text.isEmpty() ? "Глава" : text.substring(0,Math.min(100,text.length()));
     }
     static String filename(int index,String label,String extension) {
-        if(index<0||index>=MAX_FILES||!Arrays.asList("mp3","m4a","aac","ogg","opus","wav","flac").contains(extension))throw new IllegalArgumentException();
+        return filename(index,label,extension,false);
+    }
+    static String filename(int index,String label,String extension,boolean torrent) {
+        if(index<0||index>=(torrent?MAX_TORRENT_FILES:MAX_FILES)||!Arrays.asList("mp3","m4a","aac","ogg","opus","wav","flac").contains(extension))throw new IllegalArgumentException();
         return String.format(Locale.ROOT,"%04d - %s.%s",index+1,label(label),extension);
     }
-    static String bundle(List<String> hashes) {
-        if(hashes.isEmpty()||hashes.size()>MAX_FILES)throw new IllegalArgumentException();
+    static String bundle(List<String> hashes) {return bundle(hashes,false);}
+    static String bundle(List<String> hashes,boolean torrent) {
+        if(hashes.isEmpty()||hashes.size()>(torrent?MAX_TORRENT_FILES:MAX_FILES))throw new IllegalArgumentException();
         for(String hash:hashes)if(!hash.matches("[a-f0-9]{64}"))throw new IllegalArgumentException();
         StringBuilder joined=new StringBuilder();for(String hash:hashes)joined.append(hash).append('\n');
         return ChapterIdentity.hash(joined.toString());
