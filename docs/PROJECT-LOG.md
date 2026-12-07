@@ -4,6 +4,12 @@
 
 Это **техническая история решений и разработки**, не дословный автоматический экспорт всей переписки ChatGPT. Репозиторий публичный: личную переписку и секреты здесь не хранить. Сведения о статусе перепроверять через GitHub.
 
+## 2026-12-07 — QA компактной сборки успешен, перенос в Test
+
+1. [QA 47682755062](https://github.com/smoc1983-web/AudioBook/actions/runs/47682755062) на 491a7ee538eaeaea785bc0885ac67e6d639c5bb7 — success: checks и Android 36 emulator regression прошли, включая повторную проверку воспроизведения «Файролла». Причина предыдущего однократного падения процесса не доказана; диагностика оставлена.
+2. [PR #66](https://github.com/smoc1983-web/AudioBook/pull/66) выведен из draft и объединён в test с точной проверкой HEAD; merge 516ada317991b6162b423d34529add4a6bdad4eb. Подписанный Test выпуск [47725298721](https://github.com/smoc1983-web/AudioBook/actions/runs/47725298721) обнаружен, статус in_progress.
+3. Ожидается Test 4.2.143 с универсальным и отдельным подписанным ARM64 APK. Публикация, фактический размер и установка на физическом телефоне пока не подтверждены. После выпуска — ручная проверка ARM64, затем автоматический выбор архитектуры в обновляторе. Main функционально не изменён.
+
 ## 2026-12-06 — QA ARM64: аварийное завершение теста воспроизведения
 
 1. [QA 47680480674](https://github.com/smoc1983-web/AudioBook/actions/runs/47680480674) на e93fd616: checks success, emulator failure. 123 проверки начаты, один отказ в FayrollPlaybackRegressionTest.all21OfficialPositionsPassIdentityAndPlayEveryFixtureChapter; instrumentation сообщает Process crashed, в логе присутствуют bad color buffer handle и ошибка подключения к Emulator console. Причина завершения приложения не установлена, считать это доказанным дефектом эмулятора нельзя. Остальные группы (включая 8 BitTorrent) без отказов.
