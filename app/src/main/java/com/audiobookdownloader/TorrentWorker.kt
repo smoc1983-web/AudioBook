@@ -64,11 +64,12 @@ class TorrentWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,par
                 val audio = TorrentEngine.tracks(info,payload,job.selected)
                 val title = if (job.title.startsWith("Раздача ") && info.name().isNotBlank()) info.name() else job.title
                 val groups=TorrentEngine.groups(title,audio)
-                TorrentEngine.download(info,payload,audio) { done,total,peers ->
+                val editions=TorrentJobs.completedGroups(context,dir,groups)
+                val missing=groups.withIndex().filter { it.index !in editions }
+                if(missing.isNotEmpty()) TorrentEngine.download(info,payload,missing.flatMap { it.value.tracks }) { done,total,peers ->
                     report("Загружено ${100*done/total}% · участников $peers")
                 }
-                val editions = mutableListOf<TorrentJobs.Edition>()
-                for((index,group) in groups.withIndex()) {
+                for((index,group) in missing) {
                     currentCoroutineContext().ensureActive()
                     report("Добавление книги ${index+1}/${groups.size} в библиотеку")
                     val inputs = group.tracks.map { track ->
@@ -77,13 +78,13 @@ class TorrentWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,par
                         SharedAudioInput(Uri.EMPTY,SharedAudioRules.label(file.name),track.size,file)
                     }
                     val imported = SharedAudioStore.import(context,inputs,group.title,SharedImportCancellation()) { _,_-> }
-                    editions += TorrentJobs.Edition(imported.book.title,imported.book.edition)
-                    TorrentJobs.saveEditions(dir,editions)
+                    editions[index] = TorrentJobs.Edition(imported.book.title,imported.book.edition,index)
+                    TorrentJobs.saveEditions(dir,editions.values.toList())
                 }
-                TorrentJobs.atomic(File(dir,"edition"),editions.first().id.encodeToByteArray())
+                TorrentJobs.atomic(File(dir,"edition"),editions.getValue(0).id.encodeToByteArray())
                 payload.deleteRecursively()
                 File(dir,"metadata").deleteRecursively()
-                Result.success(workDataOf("edition" to editions.first().id))
+                Result.success(workDataOf("edition" to editions.getValue(0).id))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -95,8 +95,19 @@ final class BackgroundUpdateTransfer {
             return id;
         }
     }
+    static String waitingMessage(int state, int reason) {
+        if (state == DownloadManager.STATUS_PENDING) return "В очереди на скачивание";
+        if (state != DownloadManager.STATUS_PAUSED) return "";
+        switch (reason) {
+            case DownloadManager.PAUSED_WAITING_FOR_NETWORK: return "Ожидание сети";
+            case DownloadManager.PAUSED_QUEUED_FOR_WIFI: return "Ожидание Wi-Fi";
+            case DownloadManager.PAUSED_WAITING_TO_RETRY: return "Ожидание повторной попытки";
+            default: return "Скачивание приостановлено системой";
+        }
+    }
+
     void copyCompleted(PreviewUpdater.Release release,File output,PreviewUpdater.Progress progress)throws Exception{
-        long id=enqueue(release);int previous=-1;
+        long id=enqueue(release);int previous=-1; String previousWait=null;
         while(true){
             checkCancelled();
             Status state=status(id);
@@ -106,8 +117,11 @@ final class BackgroundUpdateTransfer {
             }
             if(state.state==DownloadManager.STATUS_SUCCESSFUL)break;
             int percent=(int)Math.min(99,Math.max(0,state.downloaded)*100L/release.info.size);
-            if(percent!=previous){progress.value(percent);previous=percent;}
-            Thread.sleep(1000);
+            String waiting=waitingMessage(state.state,state.reason);
+            if(percent!=previous || !waiting.equals(previousWait)){
+                progress.value(percent,waiting);previous=percent;previousWait=waiting;
+            }
+            Thread.sleep(waiting.isEmpty()?1000:5000);
         }
         try{
             File source=file(release.info.versionCode);
@@ -120,7 +134,7 @@ final class BackgroundUpdateTransfer {
                 }
             }
             UpdateApkPolicy.file(output,release.info);
-            checkCancelled();progress.value(100);
+            checkCancelled();progress.value(100,"");
         }catch(Exception failure){
             synchronized(LOCK){if(prefs.getLong("id",-1)==id)discard(id);}
             throw failure;

@@ -61,7 +61,8 @@ class TorrentActivity: ComponentActivity() {
         var books by remember { mutableStateOf(emptyList<RutorBook>()) }
         var expanded by remember { mutableStateOf<RutorBook?>(null) }
         var attempt by remember { mutableIntStateOf(0) }
-        val contents = rememberTorrentContents(expanded,attempt)
+        val metadataCache = remember(books) { RutorMetadataCache() }
+        val contents = rememberTorrentContents(expanded,attempt,metadataCache::files)
         var jobs by remember { mutableStateOf(emptyList<TorrentJob>()) }
         var message by rememberSaveable { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
@@ -81,8 +82,8 @@ class TorrentActivity: ComponentActivity() {
                 finally { busy = false }
             }
         }
-        fun add(title: String, magnet: String, number: String, uri: Uri?, selected: Set<String>? = null) = action {
-            TorrentJobs.add(this@TorrentActivity,title,magnet,number,uri,unmetered,selected)
+        fun add(title: String, magnet: String, number: String, uri: Uri?, selected: Set<String>? = null, metadata: ByteArray? = null) = action {
+            TorrentJobs.add(this@TorrentActivity,title,magnet,number,uri,unmetered,selected,metadata)
             message = "Раздача в списке загрузок"
         }
         if(selectionJob!=null) AbDialog("Выберите отдельную книгу",theme,{selectionJob=null}) {
@@ -212,8 +213,8 @@ class TorrentActivity: ComponentActivity() {
             items(books,key={it.torrentId}) { book ->
                 TorrentResultCard(book,expanded==book,contents,theme,!busy,
                     toggle={ expanded=if(expanded==book) null else book },
-                    retry={ attempt++ },download={ add(book.name,book.magnet,book.torrentId,null) },
-                    downloadSelection={ title, paths -> add(title,book.magnet,book.torrentId,null,paths) })
+                    retry={ attempt++ },download={ add(book.name,book.magnet,book.torrentId,null,metadata=metadataCache.verifiedBytes(book.magnet)) },
+                    downloadSelection={ title, paths -> add(title,book.magnet,book.torrentId,null,paths,metadataCache.verifiedBytes(book.magnet)) })
             }
         }
     }
