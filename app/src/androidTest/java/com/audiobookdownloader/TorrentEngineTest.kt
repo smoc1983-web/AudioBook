@@ -143,6 +143,13 @@ class TorrentEngineTest {
                 assertArrayEquals(wave,exported.listFiles()!!.single().readBytes())
                 assertTrue(library.files.single().isFile)
             } finally { exported.deleteRecursively() }
+            val groups=listOf(TorrentEngine.BookGroup("missing",tracks),TorrentEngine.BookGroup(name,tracks))
+            val saved=TorrentJobs.Edition(name,imported.book.edition,1)
+            TorrentJobs.saveEditions(root,listOf(saved))
+            assertEquals(setOf(1),TorrentJobs.completedGroups(context,root,groups).keys)
+            TorrentJobs.saveEditions(root,listOf(saved.copy(slot=-1)))
+            assertEquals(setOf(0),TorrentJobs.completedGroups(context,root,groups).keys)
+            assertFalse(SharedAudioStore.completeForTracks(context,library,listOf(tracks.single().copy(size=1))))
             val player = MediaPlayer()
             try {
                 player.setDataSource(File(library.folder,imported.book.files.single().name).absolutePath)

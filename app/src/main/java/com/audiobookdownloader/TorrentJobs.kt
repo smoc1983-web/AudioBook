@@ -19,7 +19,7 @@ internal data class TorrentJob(val hash: String, val title: String, val magnet: 
 }
 
 internal object TorrentJobs {
-    data class Edition(val title:String,val id:String)
+    data class Edition(val title:String,val id:String,val slot:Int=-1)
     fun editions(dir:File):List<Edition> {
         val file=File(dir,"editions.json")
         if(!file.isFile) return File(dir,"edition").takeIf{it.isFile}?.readText()?.takeIf{it.isNotBlank()}
@@ -28,15 +28,30 @@ internal object TorrentJobs {
         require(rows.length()<=TorrentEngine.maxBooks)
         return (0 until rows.length()).map { i ->
             val row=rows.getJSONObject(i)
-            Edition(row.getString("title"),row.getString("id"))
+            Edition(row.getString("title"),row.getString("id"),row.optInt("slot",-1))
         }
     }
     fun saveEditions(dir:File,values:List<Edition>) {
         require(values.size<=TorrentEngine.maxBooks)
         val rows=org.json.JSONArray()
-        values.forEach { rows.put(JSONObject().put("title",it.title).put("id",it.id)) }
+        values.forEach { rows.put(JSONObject().put("title",it.title).put("id",it.id).put("slot",it.slot)) }
         atomic(File(dir,"editions.json"),rows.toString().encodeToByteArray())
     }
+    fun completedGroups(c:Context,dir:File,groups:List<TorrentEngine.BookGroup>):MutableMap<Int,Edition> {
+        val saved=editions(dir)
+        val ready=sortedMapOf<Int,Edition>()
+        if(saved.isEmpty())return ready
+        val library=SharedAudioStore.library(c).associateBy { it.editionId }
+        for((i,entry) in saved.withIndex()) {
+            // Previous releases persisted a consecutive prefix in torrent group order.
+            val slot=if(entry.slot==-1)i else entry.slot
+            val group=groups.getOrNull(slot) ?: continue
+            val book=library[entry.id] ?: continue
+            if(SharedAudioStore.completeForTracks(c,book,group.tracks))ready[slot]=entry.copy(title=book.title,slot=slot)
+        }
+        return ready
+    }
+
     private val hashFormat = Regex("[0-9a-f]{40}")
     private val keyFormat = Regex("[0-9a-f]{40}(-[0-9a-f]{64})?")
     fun selectionKey(hash: String, selected: Set<String>?): String {
