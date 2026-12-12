@@ -121,8 +121,11 @@ internal object TorrentJobs {
                 if (state != null && !state.isFinished) return@withLock
                 val editionFile = File(dir,"edition")
                 if (editionFile.isFile) {
-                    val existing = SharedAudioStore.library(c).map { it.editionId }.toSet()
-                    if (editions(dir).let{it.isNotEmpty() && it.all{row->row.id in existing}}) return@withLock
+                    val storedInfo=info ?: File(dir,"book.torrent").takeIf { it.isFile }?.let { TorrentInfo(it) }
+                    if(storedInfo!=null && storedInfo.infoHash().toHex().equals(hash,true)) {
+                        val groups=TorrentEngine.groups(job.title,TorrentEngine.tracks(storedInfo,File(dir,"payload"),selected))
+                        if(completedGroups(c,dir,groups).size==groups.size)return@withLock
+                    }
                     check(editionFile.delete())
                 }
                 if (bytes != null) atomic(File(dir,"book.torrent"),bytes)
