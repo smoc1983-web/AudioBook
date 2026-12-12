@@ -13,7 +13,7 @@ import org.json.*;
 
 /** Public read-only update feed. No GitHub account, embedded token or signing key. */
 final class PreviewUpdater {
-    interface Progress { void value(int percent); }
+    interface Progress { void value(int percent, String waiting); }
     static final class Release {
         final PreviewUpdateRules info;
         String receipt;

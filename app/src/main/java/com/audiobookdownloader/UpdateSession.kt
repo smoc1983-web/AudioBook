@@ -7,7 +7,7 @@ import android.content.Context
 
 internal interface UpdateBackend {
     fun latest():PreviewUpdater.Release
-    fun download(release:PreviewUpdater.Release,progress:(Int)->Unit)
+    fun download(release:PreviewUpdater.Release,progress:(Int,String)->Unit)
     fun prepareInstall():File
     fun cancel()
 }
@@ -81,11 +81,12 @@ internal class UpdateSession(val target:File,private val factory:()->UpdateBacke
         try {
             if(!running.cancelled)when(operation) {
                 Operation.CHECK -> release=running.backend.latest()
-                Operation.DOWNLOAD -> running.backend.download(requireNotNull(selected)){percent->
+                Operation.DOWNLOAD -> running.backend.download(requireNotNull(selected)){percent,waiting->
                     synchronized(lock) {
                         if(active===running&&!running.cancelled){
                             val progress=percent.coerceIn(0,100)
                             state=if(progress==100)state.copy(message="APK скачан. Проверяю целостность и подпись…",busyLabel="Проверяем APK…")
+                            else if(waiting.isNotEmpty())state.copy(message="$waiting · загружено $progress%",busyLabel=waiting)
                             else state.copy(message="Загрузка обновления: $progress%",busyLabel="Скачивается…")
                         }
                     }
@@ -142,7 +143,7 @@ internal object UpdateSessions {
             val updater=PreviewUpdater(app)
             object:UpdateBackend {
                 override fun latest()=updater.latest()
-                override fun download(release:PreviewUpdater.Release,progress:(Int)->Unit) {updater.download(release){progress(it)}}
+                override fun download(release:PreviewUpdater.Release,progress:(Int,String)->Unit) {updater.download(release){percent,waiting->progress(percent,waiting)}}
                 override fun prepareInstall()=updater.prepareInstall()
                 override fun cancel()=updater.cancel()
             }
