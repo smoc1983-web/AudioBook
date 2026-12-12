@@ -232,6 +232,19 @@ class TorrentEngineTest {
         assertEquals(listOf("https://images.example.org/one.jpg","https://images.example.org/two.png"),RutorCatalog.coverCandidates(alternatives,page))
     }
 
+    @Test fun repeatedPreviewReusesOnlyVerifiedTorrentBytes() = runBlocking {
+        val raw=metadata("Book",wav(),ByteArray(17000))
+        val book=RutorBook("Book","magnet:?xt=urn:btih:"+TorrentInfo(raw).infoHash().toHex(),"42","2 MB","5")
+        var requests=0
+        val cache=RutorMetadataCache { requests++; raw }
+        val wrong=book.copy(magnet="magnet:?xt=urn:btih:"+"0".repeat(40))
+        assertTrue(runCatching { cache.files(wrong) }.isFailure)
+        assertNull(cache.verifiedBytes(wrong.magnet))
+        assertEquals(cache.files(book),cache.files(book))
+        assertArrayEquals(raw,cache.verifiedBytes(book.magnet))
+        assertEquals(2,requests)
+    }
+
     @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {
         val raw = metadata("Book",wav(),ByteArray(17000))
         val hash = TorrentInfo(raw).infoHash().toHex()

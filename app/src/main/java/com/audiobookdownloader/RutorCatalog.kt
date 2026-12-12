@@ -12,6 +12,25 @@ internal data class RutorBook(val name: String, val magnet: String, val torrentI
 
 internal data class TorrentEntry(val path: String, val bytes: Long, val audio: Boolean = TorrentEngine.isAudio(path))
 
+/** One search screen owns the verified metadata. Bound both raw bytes and decoded paths. */
+internal class RutorMetadataCache(private val fetch:(String)->ByteArray=RutorCatalog::metadata) {
+    private data class Entry(val raw:ByteArray,val files:List<TorrentEntry>)
+    private val cache=object : android.util.LruCache<String,Entry>(16*1024*1024) {
+        override fun sizeOf(key:String,value:Entry)=value.raw.size + value.files.sumOf { 64 + 2*it.path.length }
+    }
+
+    fun verifiedBytes(magnet:String):ByteArray? = cache.get(TorrentEngine.magnetHash(magnet))?.raw
+
+    suspend fun files(book:RutorBook):List<TorrentEntry> = withContext(Dispatchers.IO) {
+        val hash=TorrentEngine.magnetHash(book.magnet)
+        cache.get(hash)?.let { return@withContext it.files }
+        val raw=fetch(book.torrentId)
+        val files=RutorCatalog.filesFromMetadata(book.magnet,raw)
+        cache.put(hash,Entry(raw,files))
+        files
+    }
+}
+
 internal object RutorCatalog {
     suspend fun files(book: RutorBook): List<TorrentEntry> = withContext(Dispatchers.IO) {
         filesFromMetadata(book.magnet,metadata(book.torrentId))
