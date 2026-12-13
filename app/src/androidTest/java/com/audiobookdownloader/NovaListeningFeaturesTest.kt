@@ -27,16 +27,18 @@ class NovaListeningFeaturesTest {
         val file = java.io.File(root,"manual.zip")
         val uri = android.net.Uri.fromFile(file)
         try {
-            settings.edit().putString(AbListeningFeatures.TOOLS,layout).putInt("book_progress_position_Test",4321).commit()
+            settings.edit().putString(AbListeningFeatures.TOOLS,layout)
+                .putBoolean(AbListeningFeatures.MAIN_SEEK, false).putInt("book_progress_position_Test",4321).commit()
             AutomaticProgressBackups.beforeInstall(c)
             val snapshot = AutomaticProgressBackups.snapshots(c).single { it.beforeUpdate }
             assertTrue(snapshot.valid)
             assertEquals(layout,LibraryBackup.inspect(c,android.net.Uri.fromFile(snapshot.file)).values[AbListeningFeatures.TOOLS])
             LibraryBackup.export(c,uri,emptyList(),false) {}
             val preview = LibraryBackup.inspect(c,uri)
-            settings.edit().remove(AbListeningFeatures.TOOLS).commit()
+            settings.edit().remove(AbListeningFeatures.TOOLS).remove(AbListeningFeatures.MAIN_SEEK).commit()
             LibraryBackup.restore(c,uri,null,preview) {}
             assertEquals(layout,AbListeningFeatures.storedTools(settings))
+            assertFalse(settings.getBoolean(AbListeningFeatures.MAIN_SEEK, true))
             assertEquals(4321,settings.getInt("book_progress_position_Test",0))
 
             val manifest = LibraryBackup.manifest(c,emptyList(),false)
@@ -71,6 +73,37 @@ class NovaListeningFeaturesTest {
         } finally {prefs.edit().clear().commit()}
     }
 
+    @Test fun chapterSeekPreviewsPositionAndCommitsOnceOnRelease() {
+        val state = androidx.compose.runtime.mutableStateOf(ServicePlaybackState(
+            bookTitle = "Тест перемотки", tracks = listOf(ServiceTrack("Глава", "/1.mp3")),
+            trackIndex = 0, positionMs = 10000, durationMs = 60000))
+        val seeks = mutableListOf<Long>()
+        compose.setContent {
+            AbChapterSeekBar(state.value, abTheme(2), showElapsed = true) { seeks.add(it) }
+        }
+        val bar = compose.onNodeWithContentDescription("Позиция воспроизведения в главе")
+        bar.assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText(formatMillis(60000)).assertIsDisplayed()
+        bar.performTouchInput {
+            down(centerLeft)
+            moveTo(center * 0.5f)
+            moveTo(center)
+        }
+        compose.runOnIdle { assertTrue(seeks.isEmpty()) }
+        bar.performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(1, seeks.size)
+            assertTrue(seeks.single() in 25000L..35000L)
+        }
+        bar.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.75f, center.y)) }
+        compose.runOnIdle {
+            assertEquals(2, seeks.size)
+            assertTrue(seeks.last() in 42000L..48000L)
+            state.value = state.value.copy(durationMs = 0)
+        }
+        bar.assertIsNotEnabled()
+    }
+
     @Test fun remainingTimesUsePlaybackSpeedAndCanBeHiddenSeparately(){
         prefs.edit().clear().commit()
         try {
@@ -78,7 +111,7 @@ class NovaListeningFeaturesTest {
                 tracks=listOf(ServiceTrack("Глава 1","/test/1.mp3",60000),ServiceTrack("Глава 2","/test/2.mp3",120000)),
                 trackIndex=0,positionMs=20000,durationMs=60000,speed=2f)
             compose.setContent{Column{
-                AbPlayerProgress(state,emptyMap(),prefs,abTheme(2),resolveDurations=false)
+                AbPlayerProgress(state,emptyMap(),prefs,abTheme(2),resolveDurations=false, onSeek = {})
                 AbPlayerProgressSettings(prefs,abTheme(2))
             }}
             compose.onNodeWithText("До конца главы: 0:20").assertIsDisplayed()
@@ -88,7 +121,15 @@ class NovaListeningFeaturesTest {
             compose.onNodeWithText("До конца книги: 1:20").assertIsDisplayed()
             compose.onNodeWithContentDescription("Показывать время и прогресс книги").performClick()
             compose.onNodeWithText("До конца книги: 1:20").assertDoesNotExist()
-            assertEquals(AbPlayerProgressVisibility(false,false),AbPlayerProgressVisibility.read(prefs))
+            val bar = compose.onNodeWithContentDescription("Позиция воспроизведения в главе")
+            val toggle = compose.onNodeWithContentDescription("Перемотка на главном экране")
+            bar.assertIsDisplayed()
+            toggle.assertIsOn().performClick()
+            bar.assertDoesNotExist()
+            assertFalse(prefs.getBoolean(AbListeningFeatures.MAIN_SEEK, true))
+            toggle.assertIsOff().performClick()
+            bar.assertIsDisplayed()
+            assertEquals(AbPlayerProgressVisibility(false, false, true), AbPlayerProgressVisibility.read(prefs))
             compose.onNodeWithContentDescription("Показывать время до конца главы").performClick()
             compose.onNodeWithText("До конца главы: 0:20").assertIsDisplayed()
             compose.onNodeWithText("До конца книги: 1:20").assertDoesNotExist()

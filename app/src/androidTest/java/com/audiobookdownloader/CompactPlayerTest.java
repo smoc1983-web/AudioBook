@@ -94,10 +94,16 @@ public class CompactPlayerTest {
                 assertTrue("Playback controls belong between cover and actions",cover.bottom<=previous.top && next.bottom<=chapters.top);
                 for(String label:new String[]{"Главы","Закладки","Очередь","Таймер","Скорость"})control(By.text(label));
                 for(BySelector extra:new BySelector[]{By.text("Сейчас играет"),By.text("В коллекцию"),By.text("Продолжения"),
-                    By.desc("Настройки плеера"),By.desc("Позиция воспроизведения в главе")})
+                    By.desc("Настройки плеера")})
                     assertFalse("An extra control is on the player: "+extra,device.hasObject(extra));
                 control(By.textContains("До конца главы:"));
                 control(By.textContains("До конца книги:"));
+                BySelector seek = By.desc("Позиция воспроизведения в главе");
+                control(seek);
+                prefs.edit().putBoolean(AbListeningFeatures.MAIN_SEEK, false).commit();
+                assertTrue(device.wait(Until.gone(seek), 5000));
+                prefs.edit().putBoolean(AbListeningFeatures.MAIN_SEEK, true).commit();
+                control(seek);
                 // Each optional progress row must respond independently to its preference.
                 prefs.edit().putBoolean("experience_player_chapter_remaining",false).commit();
                 assertTrue(device.wait(Until.gone(By.textContains("До конца главы:")),5000));
