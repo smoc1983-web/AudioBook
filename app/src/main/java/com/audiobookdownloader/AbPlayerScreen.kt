@@ -59,8 +59,7 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
                 AbCover(state.bookTitle,local,ref,theme,Modifier.height(height).width(height*.72f),widgetBook=true)
             }
             if(state.error.isNotBlank())Text(state.error,color=theme.error,fontSize=12.sp,maxLines=2)
-            AbPlayerProgress(state,data.durations,prefs,theme)
-            AbChapterSeekBar(state, theme, prefs.getBoolean(AbListeningFeatures.ELAPSED, true)) {
+            AbPlayerProgress(state, data.durations, prefs, theme) {
                 PlaybackService.seek(context, it)
             }
             AbPlayerTransport(state,prefs,theme)
