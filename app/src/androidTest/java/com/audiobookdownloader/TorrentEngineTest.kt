@@ -143,6 +143,13 @@ class TorrentEngineTest {
                 assertArrayEquals(wave,exported.listFiles()!!.single().readBytes())
                 assertTrue(library.files.single().isFile)
             } finally { exported.deleteRecursively() }
+            val groups=listOf(TorrentEngine.BookGroup("missing",tracks),TorrentEngine.BookGroup(name,tracks))
+            val saved=TorrentJobs.Edition(name,imported.book.edition,1)
+            TorrentJobs.saveEditions(root,listOf(saved))
+            assertEquals(setOf(1),TorrentJobs.completedGroups(context,root,groups).keys)
+            TorrentJobs.saveEditions(root,listOf(saved.copy(slot=-1)))
+            assertEquals(setOf(0),TorrentJobs.completedGroups(context,root,groups).keys)
+            assertFalse(SharedAudioStore.completeForTracks(context,library,listOf(tracks.single().copy(size=1))))
             val player = MediaPlayer()
             try {
                 player.setDataSource(File(library.folder,imported.book.files.single().name).absolutePath)
@@ -223,6 +230,19 @@ class TorrentEngineTest {
         assertEquals("",RutorCatalog.coverFromPage("<img src='/logo.png'>",page))
         val alternatives="""<div id="description"><img data-lazy-src="https://images.example.org/one.jpg"><a href="https://images.example.org/two.png">image</a></div>"""
         assertEquals(listOf("https://images.example.org/one.jpg","https://images.example.org/two.png"),RutorCatalog.coverCandidates(alternatives,page))
+    }
+
+    @Test fun repeatedPreviewReusesOnlyVerifiedTorrentBytes() = runBlocking {
+        val raw=metadata("Book",wav(),ByteArray(17000))
+        val book=RutorBook("Book","magnet:?xt=urn:btih:"+TorrentInfo(raw).infoHash().toHex(),"42","2 MB","5")
+        var requests=0
+        val cache=RutorMetadataCache { requests++; raw }
+        val wrong=book.copy(magnet="magnet:?xt=urn:btih:"+"0".repeat(40))
+        assertTrue(runCatching { cache.files(wrong) }.isFailure)
+        assertNull(cache.verifiedBytes(wrong.magnet))
+        assertEquals(cache.files(book),cache.files(book))
+        assertArrayEquals(raw,cache.verifiedBytes(book.magnet))
+        assertEquals(2,requests)
     }
 
     @Test fun previewReadsAllRealFilesAndChecksTheSelectedHash() {

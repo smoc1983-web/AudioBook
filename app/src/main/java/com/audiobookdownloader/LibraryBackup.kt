@@ -31,7 +31,7 @@ internal object LibraryBackup {
     }
     private val strings=setOf(AbListeningFeatures.TOOLS,FAVORITES_KEY,SHELVES_KEY,QUEUE_KEY,"listening_history",EQ_GLOBAL_KEY,"search_source")
     private val ints=setOf("download_parallel_chapters","glass_theme","rewind_after_pause_sec","sleep_sched_from","sleep_sched_to","sleep_sched_minutes","last_sleep_seconds","sleep_fade_seconds","experience_seek_short","experience_seek_long")
-    private val flags=setOf(AbListeningFeatures.LIBRARY_FILTERS,AbListeningFeatures.ELAPSED,AbListeningFeatures.CHAPTER_REMAINING,AbListeningFeatures.BOOK_REMAINING,"speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
+    private val flags=setOf(AbListeningFeatures.LIBRARY_FILTERS,AbListeningFeatures.ELAPSED,AbListeningFeatures.MAIN_SEEK,AbListeningFeatures.CHAPTER_REMAINING,AbListeningFeatures.BOOK_REMAINING,"speed_fine_step","search_hide_previews","sleep_shake","sleep_sched_enabled","sleep_auto_bookmark","experience_wifi_only","experience_collection_list","experience_library_grid")
     private val floats=setOf("playback_speed","appearance_dim","appearance_card_opacity","appearance_text_scale")
     private fun type(key:String):String?=when {
         key=="search_enabled_sources"->"stringSet"

@@ -124,6 +124,13 @@ internal object SharedAudioStore {
         val file=child(folder,MANIFEST);require(file.isFile&&file.length() in 1..MAX_MANIFEST.toLong())
         return decode(file.readText(),folder.name)
     }
+    fun completeForTracks(c:Context,book:LibraryBook,tracks:List<TorrentEngine.Track>):Boolean = try {
+        val record=read(c,book.folder)
+        record.edition==book.editionId && record.files.size==tracks.size && record.files.withIndex().all { (i,entry) ->
+            val file=child(book.folder,entry.name)
+            entry.bytes==tracks[i].size && file.isFile && file.canRead() && file.length()==entry.bytes
+        }
+    } catch(_:Exception){false}
     fun owns(c:Context,book:LibraryBook):Boolean=try{read(c,book.folder).edition==book.editionId}catch(_:Exception){false}
     fun importSidecars(c:Context,book:LibraryBook):Set<String> = if(owns(c,book))setOf(".owner",MANIFEST) else emptySet()
     fun library(c:Context):List<LibraryBook> = root(c).listFiles().orEmpty().filter{it.isDirectory&&it.name.matches(Regex("[a-f0-9]{64}"))}.mapNotNull{folder->

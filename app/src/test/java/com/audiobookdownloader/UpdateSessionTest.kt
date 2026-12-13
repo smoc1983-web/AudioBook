@@ -16,10 +16,10 @@ class UpdateSessionTest {
     private class Backend:UpdateBackend {
         var checks=0;var downloads=0;var cancellations=0;var preparations=0
         val release=PreviewUpdater.Release(PreviewUpdateRules(PreviewUpdateRulesTest.valid(),PreviewUpdateRulesTest.TAG))
-        var onDownload:((Int)->Unit)->Unit={it(50)}
+        var onDownload:((Int,String)->Unit)->Unit={it(50,"")}
         var failure:Exception?=null
         override fun latest():PreviewUpdater.Release {checks++;failure?.let{throw it};return release}
-        override fun download(release:PreviewUpdater.Release,progress:(Int)->Unit){downloads++;onDownload(progress)}
+        override fun download(release:PreviewUpdater.Release,progress:(Int,String)->Unit){downloads++;onDownload(progress)}
         override fun prepareInstall():File {preparations++;failure?.let{throw it};return File("/fixture/verified.apk")}
         override fun cancel(){cancellations++}
     }
@@ -50,10 +50,13 @@ class UpdateSessionTest {
         assertTrue(session.check());assertEquals("Проверяем обновления…",session.primaryLabel())
         tasks.finish();assertEquals("Загрузить обновление",session.primaryLabel())
         backend.onDownload={progress->
-            progress(13);assertEquals("Скачивается…",session.primaryLabel())
+            progress(13,"")
+            val waiting=BackgroundUpdateTransfer.waitingMessage(android.app.DownloadManager.STATUS_PAUSED,android.app.DownloadManager.PAUSED_WAITING_FOR_NETWORK)
+            progress(13,waiting);assertEquals("Ожидание сети · загружено 13%",session.snapshot().message)
+            progress(13,"");assertEquals("Скачивается…",session.primaryLabel())
             assertEquals("Загрузка обновления: 13%",session.snapshot().message)
             assertFalse(session.primaryLabel().contains("%"))
-            progress(100);assertEquals("Проверяем APK…",session.primaryLabel())
+            progress(100,"");assertEquals("Проверяем APK…",session.primaryLabel())
             assertEquals("APK скачан. Проверяю целостность и подпись…",session.snapshot().message)
         }
         assertTrue(session.download());assertEquals("Подготовка загрузки…",session.primaryLabel())
@@ -69,7 +72,7 @@ class UpdateSessionTest {
     @Test fun cancelledDownloadCannotFinishOrRequestAnInstaller() {
         val backend=Backend();val tasks=Tasks();val session=session(backend,tasks)
         session.check();tasks.finish()
-        backend.onDownload={progress->session.cancel();progress(100)}
+        backend.onDownload={progress->session.cancel();progress(100,"")}
         assertTrue(session.download());tasks.finish()
         assertEquals(1,backend.cancellations);assertFalse(session.snapshot().busy)
         assertTrue(session.snapshot().message.contains("отменена"));assertNull(session.claimInstaller())

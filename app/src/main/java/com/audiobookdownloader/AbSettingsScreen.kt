@@ -133,7 +133,7 @@ internal enum class AbSettingsSection(val label:String,val subtitle:String,val i
     STORAGE("Память устройства","Размер книг и очистка",AbIcon.DOWNLOAD),
     UPDATES("Обновления","Версия и установка",AbIcon.SYNC),
     DIAGNOSTICS("Диагностика","События и сбои",AbIcon.SYNC),
-    PLAYER_TOOLS("Панель плеера","Кнопки, время главы и книги",AbIcon.PLAY)
+    PLAYER_TOOLS("Панель плеера","Кнопки, перемотка, время главы и книги",AbIcon.PLAY)
 }
 
 @Composable
