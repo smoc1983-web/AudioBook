@@ -60,6 +60,9 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
             }
             if(state.error.isNotBlank())Text(state.error,color=theme.error,fontSize=12.sp,maxLines=2)
             AbPlayerProgress(state,data.durations,prefs,theme)
+            AbChapterSeekBar(state, theme, prefs.getBoolean(AbListeningFeatures.ELAPSED, true)) {
+                PlaybackService.seek(context, it)
+            }
             AbPlayerTransport(state,prefs,theme)
             AbPlayerTools(state,AbListeningFeatures.storedTools(prefs),theme,panel,{panel=it},onSettings)
         }
@@ -252,7 +255,6 @@ private fun AbPlayerIdentity(data:AbScreenData,prefs:android.content.SharedPrefe
 @Composable
 private fun AbPlayerChapterSeek(state:ServicePlaybackState,theme:AbTheme,showElapsed:Boolean) {
     val context=androidx.compose.ui.platform.LocalContext.current
-    var dragging by remember(state.bookTitle,state.trackIndex){mutableStateOf<Float?>(null)}
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min=24.dp).padding(horizontal=2.dp),verticalAlignment=Alignment.CenterVertically) {
             Text("Глава ${state.trackIndex+1} из ${state.tracks.size}",color=theme.text,fontSize=13.sp,fontWeight=FontWeight.Medium)
@@ -260,17 +262,55 @@ private fun AbPlayerChapterSeek(state:ServicePlaybackState,theme:AbTheme,showEla
             Text(state.tracks.getOrNull(state.trackIndex)?.title.orEmpty(),color=theme.muted,fontSize=11.sp,
                 maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
         }
-        androidx.compose.material3.Slider(modifier=Modifier.fillMaxWidth().height(32.dp)
-            .semantics{contentDescription="Позиция воспроизведения в главе"},
-            value=dragging?:state.positionMs.toFloat().coerceIn(0f,state.durationMs.coerceAtLeast(1).toFloat()),
-            onValueChange={dragging=it},onValueChangeFinished={dragging?.let{PlaybackService.seek(context,it.toLong())};dragging=null},
-            valueRange=0f..state.durationMs.coerceAtLeast(1).toFloat(),enabled=state.durationMs>0,
-            colors=androidx.compose.material3.SliderDefaults.colors(thumbColor=theme.accent,activeTrackColor=theme.accent,inactiveTrackColor=theme.border))
-        val shown=(dragging?:state.positionMs.toFloat()).toInt().coerceIn(0,state.durationMs.coerceAtLeast(0))
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            if(showElapsed)Text(formatMillis(shown),color=theme.muted,fontSize=11.sp)
-            else Spacer(Modifier.width(1.dp))
-            Text("−"+formatMillis((state.durationMs-shown).coerceAtLeast(0)),color=theme.muted,fontSize=11.sp)
+        AbChapterSeekBar(state, theme, showElapsed, showRemaining = true) {
+            PlaybackService.seek(context, it)
+        }
+    }
+}
+
+@Composable
+internal fun AbChapterSeekBar(
+    state: ServicePlaybackState,
+    theme: AbTheme,
+    showElapsed: Boolean,
+    showRemaining: Boolean = false,
+    onSeek: (Long) -> Unit
+) {
+    val track = state.tracks.getOrNull(state.trackIndex)
+    key(state.bookTitle, state.trackIndex, track?.editionId, track?.src, state.durationMs > 0) {
+        val duration = state.durationMs.coerceAtLeast(0)
+        var preview by remember { mutableStateOf<Int?>(null) }
+        val position = (preview ?: state.positionMs).coerceIn(0, duration)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showElapsed) {
+                Text(formatMillis(position), color = theme.muted, fontSize = 12.sp, maxLines = 1)
+            }
+            androidx.compose.material3.Slider(
+                modifier = Modifier.weight(1f).height(40.dp)
+                    .semantics { contentDescription = "Позиция воспроизведения в главе" },
+                value = position.toFloat(),
+                onValueChange = { preview = it.toInt() },
+                onValueChangeFinished = {
+                    val target = preview
+                    preview = null
+                    if (target != null && duration > 0) onSeek(target.coerceIn(0, duration).toLong())
+                },
+                valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                enabled = duration > 0,
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = theme.accent, activeTrackColor = theme.accent, inactiveTrackColor = theme.border
+                )
+            )
+            val endLabel = when {
+                duration == 0 -> "–:––"
+                showRemaining -> "−" + formatMillis(duration - position)
+                else -> formatMillis(duration)
+            }
+            Text(endLabel, color = theme.muted, fontSize = 12.sp, maxLines = 1)
         }
     }
 }

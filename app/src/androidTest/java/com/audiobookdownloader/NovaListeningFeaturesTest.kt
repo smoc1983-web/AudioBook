@@ -71,6 +71,37 @@ class NovaListeningFeaturesTest {
         } finally {prefs.edit().clear().commit()}
     }
 
+    @Test fun chapterSeekPreviewsPositionAndCommitsOnceOnRelease() {
+        val state = androidx.compose.runtime.mutableStateOf(ServicePlaybackState(
+            bookTitle = "Тест перемотки", tracks = listOf(ServiceTrack("Глава", "/1.mp3")),
+            trackIndex = 0, positionMs = 10000, durationMs = 60000))
+        val seeks = mutableListOf<Long>()
+        compose.setContent {
+            AbChapterSeekBar(state.value, abTheme(2), showElapsed = true) { seeks.add(it) }
+        }
+        val bar = compose.onNodeWithContentDescription("Позиция воспроизведения в главе")
+        bar.assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText(formatMillis(60000)).assertIsDisplayed()
+        bar.performTouchInput {
+            down(centerLeft)
+            moveTo(center * 0.5f)
+            moveTo(center)
+        }
+        compose.runOnIdle { assertTrue(seeks.isEmpty()) }
+        bar.performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(1, seeks.size)
+            assertTrue(seeks.single() in 25000L..35000L)
+        }
+        bar.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.75f, center.y)) }
+        compose.runOnIdle {
+            assertEquals(2, seeks.size)
+            assertTrue(seeks.last() in 42000L..48000L)
+            state.value = state.value.copy(durationMs = 0)
+        }
+        bar.assertIsNotEnabled()
+    }
+
     @Test fun remainingTimesUsePlaybackSpeedAndCanBeHiddenSeparately(){
         prefs.edit().clear().commit()
         try {

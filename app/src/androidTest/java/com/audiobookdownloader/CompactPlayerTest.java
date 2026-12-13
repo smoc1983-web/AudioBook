@@ -72,7 +72,7 @@ public class CompactPlayerTest {
         assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,context.checkSelfPermission(read));
         if(Build.VERSION.SDK_INT>=33)device.executeShellCommand("pm grant "+context.getPackageName()+" android.permission.POST_NOTIFICATIONS");
         android.content.SharedPreferences prefs=context.getSharedPreferences("audiobook_downloader",0);
-        prefs.edit().clear().putInt("glass_theme",1).putFloat("appearance_text_scale",1f).putInt("release_notes_seen_code",BuildConfig.VERSION_CODE).commit();
+        prefs.edit().clear().putInt("glass_theme",1).putBoolean(AbListeningFeatures.BOOK_REMAINING,false).putFloat("appearance_text_scale",1f).putInt("release_notes_seen_code",BuildConfig.VERSION_CODE).commit();
         context.getSharedPreferences("audiobook_startup",0).edit().clear().commit();
         File audio=audio();
         android.content.SharedPreferences updates=context.getSharedPreferences("preview_updates",0);
@@ -94,8 +94,9 @@ public class CompactPlayerTest {
                 assertTrue("Playback controls belong between cover and actions",cover.bottom<=previous.top && next.bottom<=chapters.top);
                 for(String label:new String[]{"Главы","Закладки","Очередь","Таймер","Скорость"})control(By.text(label));
                 for(BySelector extra:new BySelector[]{By.text("Сейчас играет"),By.text("В коллекцию"),By.text("Продолжения"),
-                    By.desc("Настройки плеера"),By.desc("Позиция воспроизведения в главе"),By.textContains("До конца книги:")})
+                    By.desc("Настройки плеера"),By.textContains("До конца книги:")})
                     assertFalse("An extra control is on the player: "+extra,device.hasObject(extra));
+                control(By.desc("Позиция воспроизведения в главе"));
                 click(By.text("Главы"));
                 control(By.desc("Позиция воспроизведения в главе"));
                 click(By.text("О книге"));control(By.text("Сведения о книге"));
