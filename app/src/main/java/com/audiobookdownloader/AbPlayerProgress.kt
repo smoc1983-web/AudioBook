@@ -15,11 +15,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Read-only player presentation; hiding a row never changes the playback checkpoint. */
-internal data class AbPlayerProgressVisibility(val chapter:Boolean,val book:Boolean) {
+internal data class AbPlayerProgressVisibility(val chapter:Boolean,val book:Boolean,val mainSeek:Boolean) {
     companion object {
         fun read(prefs:SharedPreferences)=AbPlayerProgressVisibility(
             prefs.getBoolean(AbListeningFeatures.CHAPTER_REMAINING,true),
-            prefs.getBoolean(AbListeningFeatures.BOOK_REMAINING,true))
+            prefs.getBoolean(AbListeningFeatures.BOOK_REMAINING,true),
+            prefs.getBoolean(AbListeningFeatures.MAIN_SEEK,true))
     }
 }
 
@@ -28,7 +29,8 @@ private fun rememberProgressVisibility(prefs:SharedPreferences):AbPlayerProgress
     var visibility by remember(prefs){mutableStateOf(AbPlayerProgressVisibility.read(prefs))}
     DisposableEffect(prefs){
         val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-            if(key==null||key==AbListeningFeatures.CHAPTER_REMAINING||key==AbListeningFeatures.BOOK_REMAINING)
+            if(key==null||key==AbListeningFeatures.CHAPTER_REMAINING||key==AbListeningFeatures.BOOK_REMAINING||
+                key==AbListeningFeatures.MAIN_SEEK)
                 visibility=AbPlayerProgressVisibility.read(prefs)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -41,6 +43,12 @@ private fun rememberProgressVisibility(prefs:SharedPreferences):AbPlayerProgress
 @Composable
 internal fun AbPlayerProgressSettings(prefs:SharedPreferences,theme:AbTheme) {
     val visibility=rememberProgressVisibility(prefs)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Перемотка на главном экране", color = theme.text, modifier = Modifier.weight(1f))
+        Switch(visibility.mainSeek, onCheckedChange = {
+            prefs.edit().putBoolean(AbListeningFeatures.MAIN_SEEK, it).apply()
+        }, modifier = Modifier.semantics { contentDescription = "Перемотка на главном экране" })
+    }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Text("Время до конца главы",color=theme.text,modifier=Modifier.weight(1f))
         Switch(visibility.chapter,onCheckedChange={prefs.edit().putBoolean(AbListeningFeatures.CHAPTER_REMAINING,it).apply()},
@@ -56,9 +64,20 @@ internal fun AbPlayerProgressSettings(prefs:SharedPreferences,theme:AbTheme) {
 /** Shared by the main player and its information dialog. Unknown durations remain unknown. */
 @Composable
 internal fun AbPlayerProgress(state:ServicePlaybackState,durations:Map<String,Int>,prefs:SharedPreferences,
-    theme:AbTheme,resolveDurations:Boolean=true) {
-    val visibility=rememberProgressVisibility(prefs)
-    if(!state.hasSelection||(!visibility.chapter&&!visibility.book))return
+    theme:AbTheme,resolveDurations:Boolean=true, onSeek: ((Long) -> Unit)? = null) {
+    if (!state.hasSelection) return
+    val visibility = rememberProgressVisibility(prefs)
+    if (visibility.chapter || visibility.book) {
+        AbRemainingTimes(state, durations, prefs, theme, resolveDurations, visibility)
+    }
+    if (visibility.mainSeek && onSeek != null) {
+        AbChapterSeekBar(state, theme, prefs.getBoolean(AbListeningFeatures.ELAPSED, true), onSeek = onSeek)
+    }
+}
+
+@Composable
+private fun AbRemainingTimes(state: ServicePlaybackState, durations: Map<String, Int>,
+    prefs: SharedPreferences, theme: AbTheme, resolveDurations: Boolean, visibility: AbPlayerProgressVisibility) {
     val context=LocalContext.current.applicationContext
     val cached by AbAudioDurations.state.collectAsState()
     val combined=remember(durations,cached){durations+cached}
