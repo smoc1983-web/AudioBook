@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 /** Player screen and controls, extracted without changing playback ownership. */
 private enum class AbPlayerPanel(val title:String) {
     CHAPTERS("Главы книги"), BOOKMARKS("Закладки книги"), QUEUE("Очередь прослушивания"),
-    BOOK("Сведения о книге"), SERIES("Серия книги"), HISTORY("История перемоток")
+    TRIP("В дорогу"), BOOK("Сведения о книге"), SERIES("Серия книги"), HISTORY("История перемоток")
 }
 
 @Composable
@@ -94,8 +94,14 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
                         }
                     }
 
+                    AbPlayerPanel.TRIP -> AbTripPanel(data, books, ref, theme, actions.downloadTrip) {
+                        panel = AbPlayerPanel.BOOK
+                    }
                     AbPlayerPanel.BOOK -> {
                         AbPlayerIdentity(data,prefs,ref,theme,{panel=null;onShelf(it)},{panel=AbPlayerPanel.SERIES})
+                        if (state.sourceType == "online") {
+                            AbButton("В дорогу", theme) { panel = AbPlayerPanel.TRIP }
+                        }
                         val downloading=data.downloads.any {
                             AbLibraryHousekeeping.bookKey(it.book)==AbLibraryHousekeeping.bookKey(state.bookTitle) &&
                                 it.state==TrackState.DOWNLOADING

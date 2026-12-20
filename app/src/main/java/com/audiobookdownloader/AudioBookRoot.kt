@@ -1643,6 +1643,9 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             }
         },
         download = { track, book -> submitEditions(listOf(AbDownloadEdition(bookRefFor(prefs,book),listOf(track),false)),recordTotal=false) },
+        downloadTrip = { ref, tracks ->
+            submitEditions(listOf(AbDownloadEdition(ref, tracks, false)), recordTotal = false)
+        },
         downloadEdition = { ref, tracks ->submitEditions(listOf(AbDownloadEdition(ref,tracks,false))) },
         downloadBatch = {editions->enqueueEditions(editions)},
         cancelDownload = {title->val book=cleanBookTitle(pageTitle);modernWork.launch(Dispatchers.IO){AbPersistentDownloads.cancelChapter(context.applicationContext,book,title)}},

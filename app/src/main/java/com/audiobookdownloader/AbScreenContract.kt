@@ -55,6 +55,7 @@ internal data class AbActions(
     val cycle: (BookCycle) -> Unit,
     val playOnline: (Int) -> Unit,
     val download: (AudioTrack, String) -> Unit,
+    val downloadTrip: (BookRef, List<AudioTrack>) -> Unit,
     val downloadEdition: (BookRef, List<AudioTrack>) -> Unit,
     val downloadBatch:suspend (List<AbDownloadEdition>)->Unit,
     val cancelDownload: (String) -> Unit,
