@@ -1,14 +1,20 @@
 name: AudioBook main - verify only
 on:
   push:
-    branches: [main]
+    branches: [main, "improve/**"]
     paths:
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'upgradeProbe/**'
+      - 'legacyFixture/**'
       - 'app/**'
       - 'current/**'
       - 'scripts/**'
       - '.github/workflows/build-apk.yml'
   pull_request:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,10 +23,18 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'improve/')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parser tests
+        run: |
+          python3 current/check.py
+          node current/tests/test-additional-sources.cjs
+          node current/tests/test-nova-sources.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,22 +44,46 @@ jobs:
           gradle-version: '8.11.1'
       - name: Android SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
-      - name: Parser tests
+      - name: Offline JVM checks, Android test compilation and lint
         run: |
-          python3 current/check.py
-          node current/tests/test-additional-sources.cjs
-          node current/tests/test-nova-sources.cjs
-      - name: Compile, unit tests and Android lint (NO RELEASE)
-        run: |
-          GITHUB_RUN_NUMBER=101 gradle :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:lintDebug -PaudiobookChannel=main --max-workers=2 --console=plain
+          cat > "$RUNNER_TEMP/offline.gradle" <<'GROOVY'
+          gradle.beforeProject { project ->
+              project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  filter.excludeTestsMatching('com.audiobookdownloader.LiveCatalogTest')
+              }
+          }
+          GROOVY
+          gradle -I "$RUNNER_TEMP/offline.gradle" --build-cache --max-workers=2 --console=plain -I scripts/no-apks.gradle \
+            -PaudiobookChannel=main :app:testDebugUnitTest :app:testReleaseUnitTest \
+            :app:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestJavaWithJavac :app:lintDebug
           python3 scripts/check-android-lint.py app/build/reports/lint-results-debug.xml
-      - name: Save test reports
-        if: always()
-        uses: actions/upload-artifact@v4
+          python3 scripts/check-unit-reports.py
+          test -z "$(find app/build -name '*.apk' -print -quit)"
+      - name: Live archive compatibility in both variants
+        timeout-minutes: 10
+        env:
+          RUN_SAVED_ARCHIVE_COMPATIBILITY: '1'
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          suite=com.audiobookdownloader.LiveCatalogTest
+          gradle --build-cache --max-workers=2 --console=plain -I scripts/no-apks.gradle \
+            -PaudiobookChannel=main :app:testDebugUnitTest --tests "$suite" --rerun \
+            :app:testReleaseUnitTest --tests "$suite" --rerun --continue
+          for variant in Debug Release; do
+            test -s "app/build/test-results/test${variant}UnitTest/TEST-$suite.xml"
+          done
+          python3 scripts/check-unit-reports.py
+          test -z "$(find app/build -name '*.apk' -print -quit)"
+          echo 'Source checks only. The signed release still requires device and upgrade checks.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: failure()
         with:
-          name: audiobook-main-test-reports
+          name: audiobook-source-failures
           path: |
-            app/build/test-results/
-            app/build/reports/
+            app/build/reports/lint-results-debug.xml
+            app/build/test-results/*/TEST-*.xml
+          retention-days: 5
           if-no-files-found: warn
-          retention-days: 14
