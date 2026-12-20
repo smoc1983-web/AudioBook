@@ -88,20 +88,45 @@ import java.util.Date
     preview?.let{checked->
         val packet=checked.packet
         Text("Устройство: ${packet.device.take(8)} · дата: "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(packet.created)),color=theme.muted,fontSize=12.sp)
-        Text("Будут заменены позиции: ${packet.positions.size}. Дата зависит от часов отправителя; приложение не выбирает «более новый» прогресс автоматически.",color=theme.text,fontSize=13.sp)
-        packet.positions.take(shownPositions).forEach{row->
-            val chapter=try {
-                val raw=context.getSharedPreferences("audiobook_downloader",0).getString(EditionMetadata.PREFIX+row.edition,null)
-                val titles=raw?.let{org.json.JSONObject(it).optJSONArray("titles")}
-                if(titles==null)null else (0 until titles.length()).map{titles.getString(it)}.firstOrNull{ChapterIdentity.chapter(row.edition,it)==row.chapter}
-            }catch(_:Exception){null}
-            Text((row.title.ifBlank{"Издание "+row.edition.takeLast(10)})+" · глава "+(chapter ?: row.chapter.takeLast(10))+" · позиция "+formatMillis(row.position),color=theme.muted,fontSize=12.sp)
+        var selected by remember(checked) { mutableStateOf(emptySet<String>()) }
+        val canChoose = !blocked && !busy && !selecting
+        Text("Откуда продолжить? Выбрано изданий ${selected.size} из ${packet.positions.size}. Дата файла зависит от часов отправителя.",
+            color = theme.text, fontSize = 13.sp)
+        if (packet.positions.size > 1) {
+            val all = selected.size == packet.positions.size
+            AbButton(if (all) "Снять выделение" else "Выбрать все издания", theme, enabled = canChoose) {
+                selected = if (all) emptySet() else checked.original.keys.toSet()
+            }
+        }
+        packet.positions.take(shownPositions).forEach { row ->
+            val local = remember(checked, row.edition) { ProgressFolderSync.localPosition(checked, row.edition) }
+            val chapterNames = remember(checked, row.edition) {
+                runCatching {
+                    val raw = context.getSharedPreferences("audiobook_downloader", 0)
+                        .getString(EditionMetadata.PREFIX + row.edition, null)
+                    val titles = raw?.let { org.json.JSONObject(it).optJSONArray("titles") }
+                    if (titles == null) emptyMap() else (0 until titles.length()).map { titles.getString(it) }
+                        .associateBy { ChapterIdentity.chapter(row.edition, it) }
+                }.getOrNull().orEmpty()
+            }
+            fun label(point: ProgressFolderSync.Position) =
+                (chapterNames[point.chapter] ?: "Глава " + point.chapter.takeLast(10)) + " · " + formatMillis(point.position)
+            Text(row.title.ifBlank { "Издание " + row.edition.takeLast(10) }, color = theme.text, fontSize = 14.sp)
+            val here = local?.let { label(it) } ?: if (checked.original[row.edition] == null)
+                "нет позиции" else "позиция не читается"
+            Text("На устройстве — " + here, color = theme.muted, fontSize = 13.sp)
+            Text("В файле — " + label(row), color = theme.accent, fontSize = 13.sp)
+            val takeRemote = row.edition in selected
+            AbButton(if (takeRemote) "✓ Из файла · отменить" else "Взять из файла", theme,
+                primary = takeRemote, enabled = canChoose) {
+                selected = if (takeRemote) selected - row.edition else selected + row.edition
+            }
         }
         if(packet.positions.size>shownPositions)AbButton("Ещё позиции",theme,enabled=!busy){shownPositions+=20}
         Text("Сначала поставьте плеер на паузу. Подтверждение закроет текущую книгу. Если файл, глава или местная позиция изменились, применение будет остановлено. Остальные книги, файлы и списки сохранятся.",color=theme.muted,fontSize=12.sp)
-        AbButton("Подтвердить замену позиций",theme,enabled=!blocked&&!busy&&!selecting){work {
+        AbButton("Подтвердить замену позиций",theme,enabled=canChoose && selected.isNotEmpty()){work {
             val job=currentCoroutineContext()[Job]
-            val count=ProgressFolderSync.apply(context,checked){job?.ensureActive()}
+            val count=ProgressFolderSync.apply(context,checked,selected){job?.ensureActive()}
             preview=null;onApplied();"Восстановлено позиций: $count. Откройте книгу для продолжения; звук сам не запускается."
         }}
         AbButton("Отменить получение",theme,enabled=!busy){preview=null}

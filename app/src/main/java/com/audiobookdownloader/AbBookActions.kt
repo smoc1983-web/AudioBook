@@ -161,6 +161,16 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             AbButton("Отмена",theme,enabled=!deleting) {confirmDelete=false;deleteMessage=""}
         } else {
             AbButton("Слушать книгу",theme,primary=true){dismiss();actions.openRef(ref)}
+            remember(ref, display.title) { publicBookCard(display.title, ref.url) }?.let { card ->
+                AbButton("Поделиться карточкой", theme) {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, card)
+                    try {
+                        context.startActivity(Intent.createChooser(send, "Поделиться книгой"))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(context, "Нет приложений для отправки", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             val voice=SearchEditionIdentity.voiceKey(ref.title,display.narrator)
             if(voice.isNotBlank())AbButton("Найти эту озвучку ещё где-то",theme) {
                 dismiss();actions.searchNarration(NarrationLookup(ref,display.author,voice))

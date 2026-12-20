@@ -66,6 +66,11 @@ internal object ProgressFolderSync {
         val title=row.optString("title");require(title.length<=128)
         return Position(edition,chapter,millis.toInt(),title)
     }
+    fun localPosition(preview: Preview, edition: String): Position? {
+        val raw = preview.original[edition] ?: return null
+        return runCatching { position(edition, JSONObject(raw)) }.getOrNull()
+    }
+
     fun capture(c:Context):Packet {
         val p=c.getSharedPreferences("audiobook_downloader",0);val values=p.all
         val positions=values.filterKeys{it.startsWith(KEY)}.map {(key,value)->
@@ -139,19 +144,28 @@ internal object ProgressFolderSync {
             }
         }
     }
-    suspend fun apply(c:Context,preview:Preview,check:()->Unit={}):Int {
-        withContext(Dispatchers.IO){require(read(c,preview.tree,preview.file,check)==preview.packet){"Файл изменился. Повторите выбор."};compatible(c,preview)}
+    suspend fun apply(c: Context, preview: Preview,
+        selected: Set<String> = preview.original.keys, check: () -> Unit = {}): Int {
+        val selection = withContext(Dispatchers.IO) {
+            require(read(c, preview.tree, preview.file, check) == preview.packet) {
+                "Файл изменился. Повторите выбор."
+            }
+            val rows = selectedPositions(preview.packet.positions, selected) { it.edition }
+            require(preview.original.keys.containsAll(selected))
+            preview.copy(packet = preview.packet.copy(positions = rows),
+                original = preview.original.filterKeys { it in selected }).also { compatible(c, it) }
+        }
         AutomaticProgressBackups.prepareRestore(c)
         return withContext(Dispatchers.IO){mutex.withLock {
             check();val p=c.getSharedPreferences("audiobook_downloader",0)
-            compatible(c,preview)
+            compatible(c,selection)
             val edit=p.edit()
-            preview.packet.positions.forEach{row->edit.putString(KEY+row.edition,JSONObject().put("chapter",row.chapter).put("position",row.position).toString())}
+            selection.packet.positions.forEach{row->edit.putString(KEY+row.edition,JSONObject().put("chapter",row.chapter).put("position",row.position).toString())}
             if(!edit.commit()) {
-                val rollback=p.edit();preview.original.forEach{(id,value)->if(value==null)rollback.remove(KEY+id) else rollback.putString(KEY+id,value)};rollback.commit()
+                val rollback=p.edit();selection.original.forEach{(id,value)->if(value==null)rollback.remove(KEY+id) else rollback.putString(KEY+id,value)};rollback.commit()
                 throw IOException("Не удалось сохранить позиции. Прежние значения восстановлены в памяти; проверьте хранилище.")
             }
-            preview.packet.positions.size
+            selection.packet.positions.size
         }}
     }
 }

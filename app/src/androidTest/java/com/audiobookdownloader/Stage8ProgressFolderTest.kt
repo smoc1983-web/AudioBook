@@ -58,6 +58,22 @@ class Stage8ProgressFolderTest {
             assertEquals(1,ProgressFolderSync.files(sender,tree).size)
         }
     }
+    @Test fun importOnlyOneEditionLeavesOtherLocalProgressIntact() = runBlocking {
+        devices { sender, receiver, tree ->
+            val other = listOf(track().copy(editionId = ChapterIdentity.edition("Other", page + "-other")))
+            save(sender, 4321)
+            save(receiver, 9000)
+            StableProgress.save(prefs(sender), "Other", other, 0, 1000)
+            StableProgress.save(prefs(receiver), "Other", other, 0, 6500)
+            val preview = ProgressFolderSync.preview(receiver, tree, ProgressFolderSync.publish(sender, tree))
+            assertEquals(9000, ProgressFolderSync.localPosition(preview, id)?.position)
+            StableProgress.save(prefs(receiver), "Other", other, 0, 7500)
+            assertEquals(1, ProgressFolderSync.apply(receiver, preview, setOf(id)))
+            assertEquals(StableProgress.Resume(0, 4321), StableProgress.resume(prefs(receiver), "Book", listOf(track())))
+            assertEquals(StableProgress.Resume(0, 7500), StableProgress.resume(prefs(receiver), "Other", other))
+        }
+    }
+
     @Test fun freshLocalPositionStopsStalePreviewInsteadOfOverwritingIt()=runBlocking {
         devices {sender,receiver,tree->
             save(sender,4321);save(receiver,9000)
