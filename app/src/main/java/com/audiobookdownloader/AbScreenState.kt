@@ -14,6 +14,8 @@ internal class AbAppUiState(private val prefs: android.content.SharedPreferences
     var unifiedSources by mutableStateOf(AbBookSources.searchOrder)
     var unifiedQuery by mutableStateOf("")
     var unifiedSearchId by mutableStateOf(0)
+    var searchRetry by mutableStateOf<AbSearchRetry?>(null)
+    var retryAnswered by mutableStateOf<Set<String>>(emptySet())
     var searchReports by mutableStateOf<Map<String, SiteSearchResult>>(emptyMap())
     var attemptedAudioSources=emptySet<String>()
     var rankedSearch by mutableStateOf<BookRankingRules.Book?>(null)

@@ -30,22 +30,7 @@ internal data class AbSearchSessionSnapshot(
 
 /** Technical-only snapshots. Never include queries, authors, URLs or raw server exceptions. */
 internal object AbSearchDiagnosticReport {
-    fun status(error:String, count:Int):String {
-        val message=error.lowercase(Locale.ROOT)
-        return when {
-            message.contains("403")||message.contains("401")||message.contains("проверки соединения")||
-                message.contains("captcha")||message.contains("ограничен") -> "ACCESS"
-            message.contains("429") -> "RATE_LIMIT"
-            message.contains("вовремя")||message.contains("не ответил")||message.contains("тайм") -> "TIMEOUT"
-            message.contains("http 5")||message.contains("ошибка сервера") -> "SERVER"
-            message.contains("форма поиска") -> "FORM"
-            (message.contains("разбор страницы")||message.contains("разбора страницы")) -> "PARSE"
-            message.contains("ещё страницы")||message.contains("еще страницы") -> "PARTIAL"
-            message.isNotBlank() -> "ERROR"
-            count>0 -> "OK"
-            else -> "EMPTY"
-        }
-    }
+    fun status(error:String, count:Int):String = abSearchStatus(error,count)
     private fun utc(ms:Long):String = if(ms<=0)"неизвестно" else
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'",Locale.ROOT)
             .apply{timeZone=TimeZone.getTimeZone("UTC")}.format(Date(ms))

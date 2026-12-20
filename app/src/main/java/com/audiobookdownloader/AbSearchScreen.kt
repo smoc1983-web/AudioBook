@@ -282,7 +282,21 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
             }
             if(data.query.trim().length>=2)AbButton("Из локальной базы",theme){showLocalIndex=true}
             if(!data.searchActive)AbButton("Восстановить последний поиск",theme,onClick=actions.restoreLastSearch)
-            if(data.searchActive&&!data.searching&&data.onlineBook==null&&data.query.isNotBlank())AbButton("Обновить результаты",theme,onClick=actions.refreshSearch)
+            if(data.searchActive&&!data.searching&&data.onlineBook==null&&data.query.isNotBlank()) {
+                data.volumeQueries?.let { titles ->
+                    Text("По полному названию ничего не найдено. Искать отдельно?",color=theme.muted,fontSize=13.sp)
+                    AbButton("По названию тома · "+titles.volume,theme) {
+                        actions.query(titles.volume)
+                        actions.search()
+                    }
+                    AbButton("По циклу · "+titles.series,theme) {
+                        actions.query(titles.series)
+                        actions.search()
+                    }
+                }
+                if(data.retryCount>0) AbButton(abRetryLabel(data.retryCount),theme,primary=true,onClick=actions.retrySources)
+                AbButton("Обновить результаты",theme,onClick=actions.refreshSearch)
+            }
             Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 AbButton("Общий поиск",theme,Modifier.weight(1f),primary=data.searchSource.isBlank()) {actions.searchScope("")}
                 AbButton("Источники · ${AbBookSources.searchOrder.size}",theme,Modifier.weight(1f),primary=data.searchSource.isNotBlank()) {showSources=true}

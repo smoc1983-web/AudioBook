@@ -75,3 +75,72 @@ internal object AbSearchCoordinator {
         }
     }
 }
+
+internal fun abSearchStatus(error:String, count:Int):String {
+    val message=error.lowercase(java.util.Locale.ROOT)
+    return when {
+        message.contains("403")||message.contains("401")||message.contains("проверки соединения")||
+            message.contains("captcha")||message.contains("ограничен") -> "ACCESS"
+        message.contains("429") -> "RATE_LIMIT"
+        message.contains("вовремя")||message.contains("не ответил")||message.contains("тайм") -> "TIMEOUT"
+        message.contains("http 5")||message.contains("ошибка сервера") -> "SERVER"
+        message.contains("форма поиска") -> "FORM"
+        (message.contains("разбор страницы")||message.contains("разбора страницы")) -> "PARSE"
+        message.contains("ещё страницы")||message.contains("еще страницы") -> "PARTIAL"
+        message.isNotBlank() -> "ERROR"
+        count>0 -> "OK"
+        else -> "EMPTY"
+    }
+}
+
+/** Only the search that produced these reports may reuse the author's constraint. */
+internal data class AbSearchRetry(
+    val id: Int, val query: String, val scope: String, val author: String,
+    val sites: List<String> = emptyList()
+) {
+    fun targets(currentId: Int, input: String, source: String, enabled: Collection<String>,
+                reports: Map<String, SiteSearchResult>): List<String> {
+        if (id != currentId || query != input.trim() || scope != source) return emptyList()
+        return reports.filter { (site, report) ->
+            site in enabled && when (abSearchStatus(report.error, report.books.size)) {
+                "TIMEOUT", "SERVER" -> true
+                "ERROR" -> report.error == "Не удалось выполнить поиск на этом сайте" ||
+                    report.error.contains("timeout", ignoreCase = true)
+                else -> false
+            }
+        }.keys.toList()
+    }
+}
+
+internal fun abRetryLabel(count: Int): String {
+    val noun = when {
+        count % 100 in 11..14 -> "источников"
+        count % 10 == 1 -> "источник"
+        count % 10 in 2..4 -> "источника"
+        else -> "источников"
+    }
+    return "Повторить $count $noun"
+}
+
+internal data class AbVolumeQueries(val series: String, val volume: String)
+
+private val volumeMarker = Regex(
+    """(?:^|[\s.:,–—-])(?:том|книга|часть)\s+(?:[0-9]{1,4}|[IVXLCDM]{1,8})[\s.:,–—-]+""", RegexOption.IGNORE_CASE
+)
+
+internal fun abVolumeQueries(input: String): AbVolumeQueries? {
+    if (input.length !in 5..240 || "://" in input) return null
+    val marker = volumeMarker.find(input) ?: return null
+    fun title(value: String) = value.trim { it.isWhitespace() || it in "«»“”\".:,–—-" }
+    val series = title(input.substring(0, marker.range.first))
+    val volume = title(input.substring(marker.range.last + 1))
+    if (series.none(Char::isLetter) || volume.none(Char::isLetter) || series.equals(volume,true)) return null
+    return AbVolumeQueries(series, volume)
+}
+
+private val personPart = Regex("""\p{L}[\p{L}’-]*""")
+internal fun abReversedPerson(person: String): String? {
+    val words = person.trim().split(Regex("\\s+"))
+    if (words.size != 2 || !words.all(personPart::matches)) return null
+    return words.reversed().joinToString(" ")
+}

@@ -1557,10 +1557,33 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             catch(error:Exception){status=error.message ?: "Не удалось сохранить очередь";Toast.makeText(context,status,Toast.LENGTH_LONG).show()}
         }
     }
+    fun failedSearchSites(): List<String> {
+        val plan = searchRetry ?: return emptyList()
+        if (!searchSessionActive || unifiedQuery.isNotBlank() || unifiedMerging ||
+            selectedGenre.isNotEmpty() || cycleBrowsing || cycleLoading || insideBook ||
+            bookOpening != null || searchBehindBook || player != null) return emptyList()
+        val enabled = if (selectedSearchSource.isNotBlank()) listOf(selectedSearchSource)
+                      else AbBookSources.enabled(prefs)
+        return plan.targets(unifiedSearchId, searchText, selectedSearchSource, enabled, searchReports)
+    }
+
     val modernActions = AbActions(
         navigate = { if(it==AppPage.SEARCH && appPage==AppPage.SEARCH && searchSessionActive) backToSearchResults() else appPage=it },
         home = {showSearchHome()},
         resetSearch = {showSearchHome()},
+        retrySources = {
+            val sites = failedSearchSites()
+            val plan = searchRetry
+            if (plan != null && sites.isNotEmpty()) {
+                // Invalidate stale callbacks without changing the screen, selection or scroll state.
+                cancelSearchMerges()
+                unifiedSearchId++
+                retryAnswered = emptySet()
+                searchRetry = plan.copy(id = unifiedSearchId, sites = sites)
+                unifiedQuery = plan.query
+                status = "Повторяю запрос к недоступным источникам…"
+            }
+        },
         refreshSearch = {val query=searchText.trim();modernWork.launch{AbSearchCache.invalidate(context,query);OfficialCycleSearch.invalidate(query);withContext(Dispatchers.IO){OfficialSeriesStore(context.applicationContext).remove("Цикл: "+query,"")};startCommonBookSearch(forceFullSearch=true)}},
         selectResult = {key,url->searchSelectedKey=key;searchSelectedUrl=url;searchRestored=false},
         recordSearchVisit = {key,visit->
@@ -1674,7 +1697,17 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         coverRepairRunning = coverRepairRunning, coverRepairStatus = coverRepairStatus,
         searching = unifiedQuery.isNotBlank() || cycleLoading || unifiedMerging || genreIsWorking(),
         status = status,
-        sourceProgress=if((unifiedQuery.isNotBlank()||unifiedMerging)&&!cycleBrowsing)abSourceProgress(searchReports,unifiedSources) else null,
+        retryCount = failedSearchSites().size,
+        volumeQueries = searchRetry?.takeIf {
+            it.id == unifiedSearchId && it.query == searchText.trim() && it.scope == selectedSearchSource &&
+                unifiedQuery.isBlank() && !cycleBrowsing && selectedGenre.isBlank() && bookLinks.isEmpty() &&
+                unifiedSources.isNotEmpty() && unifiedSources.all { site -> searchReports[site]?.error == "" }
+        }?.let { abVolumeQueries(it.query) },
+        sourceProgress=if((unifiedQuery.isNotBlank()||unifiedMerging)&&!cycleBrowsing) {
+            val sites = searchRetry?.takeIf { it.id == unifiedSearchId }?.sites.orEmpty()
+            if (sites.isEmpty()) abSourceProgress(searchReports,unifiedSources)
+            else abSourceProgress(searchReports.filterKeys { it in retryAnswered }, sites)
+        } else null,
         skin = appSkin, backgroundUri = customBackgroundUri,
         version = userDataVersion + bookmarksVersion + coverRefresh,
         playback = playbackState, durations = modernDurations,
@@ -1763,6 +1796,8 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                 val requestId=unifiedSearchId
                 val requestSources=unifiedSources.toList()
                 val requestQuery=unifiedQuery
+                val retry = searchRetry?.takeIf { it.id == requestId && it.sites.isNotEmpty() }
+                val requestedSites = retry?.sites ?: requestSources
                 val ranked=rankedSearch
                 val narration=narrationSearch
                 val force=forceFullCycleSearch
@@ -1817,9 +1852,9 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                             }
                         }
                     }
-                    var priorPreview:Map<String,SiteSearchResult>?=null
+                    var priorPreview:Map<String,SiteSearchResult>?=retry?.let { searchReports }
                     try{
-                        if(AbSearchDiagnostics.mode(prefs)==AbSearchNetworkMode.NORMAL&&!force){
+                        if(retry==null&&AbSearchDiagnostics.mode(prefs)==AbSearchNetworkMode.NORMAL&&!force){
                             val saved=AbSearchCoordinator.cachedPreview(requestSources){site->
                                 AbSearchCache.getPreview(context,site,requestQuery)
                             }
@@ -1827,8 +1862,11 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                             if(saved.isNotEmpty() || openedCatalogueCard!=null)presentCached(saved.mapValues{AbGlobalBookResults.nativeResult(it.value,requestQuery)})
                         }
                         if(!active())return@AbSearchTaskEffect
-                        publishSearch(message="Сначала сверяю книгу и цикл по Author.Today и Литрес…")
-                        val reference=OfficialCycleSearch.preflight(requestQuery,context)
+                        val reference = if (retry != null) OfficialCycleSearch.Reference(null, retry.author)
+                        else {
+                            publishSearch(message="Сначала сверяю книгу и цикл по Author.Today и Литрес…")
+                            OfficialCycleSearch.preflight(requestQuery,context)
+                        }
                         val rankedSeries=if(ranked!=null&&narration==null)rankedCycle(prefs,ranked) else null
                         val template=if(ranked==null&&narration==null)reference.template else null
                         if(!active())return@AbSearchTaskEffect
@@ -1841,19 +1879,26 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                         }
                         if(target!=null)runCycle(target)
                         else {
-                            abRunUnifiedBookSearch(context,requestQuery,prefs,requestSources,refreshCached=true,priorPreview=priorPreview,onCached={saved->presentCached(saved)}){site,report->
+                            if (retry == null && ranked == null && narration == null)
+                                searchRetry = AbSearchRetry(requestId, requestQuery, selectedSearchSource, referenceAuthor)
+                            abRunUnifiedBookSearch(context,requestQuery,prefs,requestedSites,refreshCached=true,priorPreview=priorPreview,onCached={saved->presentCached(saved)}){site,report->
                                 if(active()){
                                     val limited=report.copy(books=report.books.take(AB_SEARCH_LIMIT))
                                     withContext(Dispatchers.IO){limited.books.forEach{abRememberCatalog(prefs,it)}}
                                     if(active()){
                                         searchReports=searchReports+(site to limited)
+                                        if (retry != null) retryAnswered = retryAnswered + site
                                         AbSourceTrace.recordSearch(context,requestQuery,searchReports,requestSources)
                                         val reports=searchReports
                                         val version=++unifiedMergeVersion
                                         unifiedMergeJob?.cancel();unifiedMerging=true
                                         unifiedMergeJob=modernWork.launch{
                                             try{
-                                                val merged=merge(cachedReports+reports)
+                                                val previous = if (retry == null) emptyList() else activeSearchBooks()
+                                                val updated = merge(cachedReports+reports)
+                                                val merged = if (previous.isEmpty()) updated else withContext(Dispatchers.Default) {
+                                                    AbSearchPresentation.merge(previous + updated).take(AB_SEARCH_LIMIT)
+                                                }
                                                 if(version==unifiedMergeVersion&&active()){
                                                     publishSearch(merged,unifiedSearchStatus(reports,merged.size,requestSources))
                                                 }
@@ -1868,7 +1913,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                     val local=libraryBooks.any{it.files.isNotEmpty()&&SeriesAuthorityRules.sameTitle(ranked.title,it.title,"")}
                                     rankedAudioStatus(ranked,local,requestSources.isNotEmpty()&&requestSources.all{searchReports[it]?.error.isNullOrBlank()})?.let{publishSearch(message=it)}
                                 }
-                                if(ranked==null&&narration==null&&!cycleBrowsing)
+                                if(retry==null&&ranked==null&&narration==null&&!cycleBrowsing)
                                     abExactCycleSeed(activeSearchBooks(),requestQuery)?.let{runCycle(it)}
                             }
                         }

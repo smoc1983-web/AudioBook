@@ -70,6 +70,8 @@ internal object OfficialCycleSearch {
         OpenedBookIdentity.firstBookAlias(volume.title,cycle,volume.order).takeIf{it.isNotBlank()}?.let{variants.add(it)}
         if(volume.author.isNotBlank())variants.add(volume.author+" "+short)
         aliases.forEach{variants.add(lookupTitle(cycle,it))}
+        // A spare query slot may cover directories indexed by surname first.
+        abReversedPerson(volume.author)?.let { variants.add("$it $short") }
         return variants.filter{it.isNotBlank()}.distinctBy{SearchBookIndex.normal(it)}.take(4)
     }
     @Synchronized fun cached(query:String):Template? =
