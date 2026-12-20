@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +61,9 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
                 AbCover(state.bookTitle,local,ref,theme,Modifier.height(height).width(height*.72f),widgetBook=true)
             }
             if(state.error.isNotBlank())Text(state.error,color=theme.error,fontSize=12.sp,maxLines=2)
+            else if (state.playbackNote.isNotBlank() || state.isLoading) {
+                Text(state.playbackNote.ifBlank { "Загрузка главы…" }, color=theme.accent, fontSize=12.sp, maxLines=2)
+            }
             AbPlayerProgress(state, data.durations, prefs, theme) {
                 PlaybackService.seek(context, it)
             }
@@ -294,8 +299,20 @@ internal fun AbChapterSeekBar(
             if (showElapsed) {
                 Text(formatMillis(position), color = theme.muted, fontSize = 12.sp, maxLines = 1)
             }
+            val buffered = bufferAheadPercent(duration, position, state.bufferPercent)
             androidx.compose.material3.Slider(
                 modifier = Modifier.weight(1f).height(40.dp)
+                    .drawBehind {
+                        if (buffered != null) {
+                            val inset = 10.dp.toPx()
+                            val width = (size.width - 2 * inset).coerceAtLeast(0f)
+                            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                            val start = if (rtl) size.width - inset else inset
+                            val end = start + (if (rtl) -width else width) * buffered / 100f
+                            val y = center.y + 13.dp.toPx()
+                            drawLine(theme.muted, Offset(start, y), Offset(end, y), 3.dp.toPx())
+                        }
+                    }
                     .semantics { contentDescription = "Позиция воспроизведения в главе" },
                 value = position.toFloat(),
                 onValueChange = { preview = it.toInt() },
@@ -327,9 +344,9 @@ private fun AbPlayerTransport(state:ServicePlaybackState,prefs:android.content.S
     val long=prefs.getInt("experience_seek_long",60)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
         AbSeekButton(-short,state,theme,Modifier.weight(1f),
-            onLongClick={PlaybackService.seek(context,(state.positionMs.toLong()-long*1000L).coerceAtLeast(0L))},
+            onLongClick={PlaybackService.seekBy(context, -long * 1000)},
             longLabel="Назад на $long с") {
-            PlaybackService.seek(context,(state.positionMs.toLong()-short*1000L).coerceAtLeast(0L))
+            PlaybackService.seekBy(context, -short * 1000)
         }
         AbIconButton(AbIcon.PREVIOUS,"Предыдущая глава",theme,enabled=state.trackIndex>0) {
             PlaybackService.command(context,PlaybackService.ACTION_PREVIOUS)
@@ -348,9 +365,9 @@ private fun AbPlayerTransport(state:ServicePlaybackState,prefs:android.content.S
             PlaybackService.command(context,PlaybackService.ACTION_NEXT)
         }
         AbSeekButton(short,state,theme,Modifier.weight(1f),
-            onLongClick={PlaybackService.seek(context,(state.positionMs.toLong()+long*1000L).coerceAtMost(state.durationMs.coerceAtLeast(0).toLong()))},
+            onLongClick={PlaybackService.seekBy(context, long * 1000)},
             longLabel="Вперёд на $long с") {
-            PlaybackService.seek(context,(state.positionMs.toLong()+short*1000L).coerceAtMost(state.durationMs.coerceAtLeast(0).toLong()))
+            PlaybackService.seekBy(context, short * 1000)
         }
     }
 }

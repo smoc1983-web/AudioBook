@@ -59,7 +59,8 @@ data class ServicePlaybackState(
     val playbackNote: String = "",
     val shakeListening: Boolean = false,
     val sleepRestartedAt: Long = 0L,
-    val nextBookTitle: String = ""
+    val nextBookTitle: String = "",
+    val bufferPercent: Int = -1
 ) {
     // A retained book is still selectable after the native player is released.
     val hasSelection:Boolean get()=bookTitle.isNotBlank()&&trackIndex in tracks.indices
@@ -92,6 +93,7 @@ class PlaybackService : Service() {
         const val ACTION_PAUSE = BuildConfig.APPLICATION_ID + ".PAUSE"
         private const val ACTION_NEXT_BOOK = BuildConfig.APPLICATION_ID + ".NEXT_LOCAL_BOOK"
         private const val ACTION_START = BuildConfig.APPLICATION_ID + ".START_PLAYLIST"
+        private const val ACTION_SEEK_BY = BuildConfig.APPLICATION_ID + ".SEEK_BY"
         private const val ACTION_SEEK = BuildConfig.APPLICATION_ID + ".SEEK"
         private const val ACTION_RETURN_SEEK = BuildConfig.APPLICATION_ID + ".RETURN_SEEK"
         private const val ACTION_SLEEP = BuildConfig.APPLICATION_ID + ".SLEEP"
@@ -188,6 +190,13 @@ class PlaybackService : Service() {
                 action = ACTION_SEEK
                 putExtra(EXTRA_POSITION, positionMs)
                 if (sourceType != null) putExtra(EXTRA_SOURCE, sourceType)
+            })
+        }
+
+        fun seekBy(context: Context, deltaMs: Int) {
+            send(context, Intent(context, PlaybackService::class.java).apply {
+                action = ACTION_SEEK_BY
+                putExtra(EXTRA_POSITION, deltaMs)
             })
         }
 
@@ -305,7 +314,9 @@ class PlaybackService : Service() {
     private val listeningStats by lazy { ListeningStatistics(playbackPrefs) }
     private var listeningEdition=""
     private var bufferingForStatistics=false
-    private var pendingSeek: Int? = null
+    private val seeks = AbSeekSequence()
+    private val pendingSeek: Int? get() = seeks.pending
+    private var bufferPercent = -1
     private var completionAnchorMs = 0
     private var completionAnchorAt = 0L
     private var sleepEndAt = 0L
@@ -557,8 +568,9 @@ class PlaybackService : Service() {
             ACTION_PREVIOUS -> skip(-1)
             ACTION_NEXT -> skip(1)
             ACTION_NEXT_BOOK -> if(nextBookTitle.isNotBlank())advanceQueue(preferredTitle=nextBookTitle)
-            ACTION_REWIND -> { readPosition(); seekPlayback(positionMs.toLong() - 30_000L) }
-            ACTION_FORWARD -> { readPosition(); seekPlayback(positionMs.toLong() + 30_000L) }
+            ACTION_REWIND -> seekRelative(-30_000)
+            ACTION_FORWARD -> seekRelative(30_000)
+            ACTION_SEEK_BY -> seekRelative(intent.getIntExtra(EXTRA_POSITION, 0))
             ACTION_SEEK -> seekPlayback(intent.getLongExtra(EXTRA_POSITION, 0L))
             ACTION_RETURN_SEEK -> returnToSeek(intent.getStringExtra("seek_history_id"))
             ACTION_STOP -> {
@@ -702,6 +714,13 @@ class PlaybackService : Service() {
             if (item.src.startsWith("content://")) player.setDataSource(this, android.net.Uri.parse(item.src))
             else if(isNetworkAudio(item.src))player.setDataSource(this,android.net.Uri.parse(item.src),abAudioRequestHeaders(this,item.src,bookTitle))
             else player.setDataSource(item.src)
+            if (isNetworkAudio(item.src)) {
+                player.setOnBufferingUpdateListener { current, percent ->
+                    if (token == generation && current === mediaPlayer && !stopped && percent in 0..100) {
+                        bufferPercent = percent
+                    }
+                }
+            }
             player.setOnPreparedListener { prepared ->
                 if (token != generation || prepared !== mediaPlayer || stopped) return@setOnPreparedListener
                 isLoading = false
@@ -712,8 +731,7 @@ class PlaybackService : Service() {
                 }
                 positionMs = positionMs.coerceIn(0, (durationMs - 1).coerceAtLeast(0))
                 if (positionMs > 0) {
-                    pendingSeek = positionMs
-                    prepared.seekTo(positionMs)
+                    seeks.start(positionMs)?.let { seekNative(prepared, it) }
                 }
                 applySettings()
                 if (playWhenReady) resumePlayback() else publish()
@@ -721,7 +739,16 @@ class PlaybackService : Service() {
             }
             player.setOnSeekCompleteListener {
                 if (token == generation && it === mediaPlayer && !isLoading) {
-                    pendingSeek = null
+                    val next = seeks.complete()
+                    if (next != null) {
+                        try {
+                            seekNative(it, next)
+                            return@setOnSeekCompleteListener
+                        } catch (_: IllegalStateException) {
+                            seeks.reset()
+                            playbackNote = "Не удалось перемотать главу."
+                        }
+                    }
                     readPosition()
                     resetCompletionAnchor()
                     listeningMeter.reset();sampleListening()
@@ -806,8 +833,7 @@ class PlaybackService : Service() {
             if (pausedAt > 0L && SystemClock.elapsedRealtime() - pausedAt >= 30_000L) {
                 val rewind = playbackPrefs.getInt("rewind_after_pause_sec", 5).coerceIn(0, 60)
                 positionMs = (positionMs - rewind * 1000).coerceAtLeast(0)
-                pendingSeek = positionMs
-                player.seekTo(positionMs)
+                seeks.start(positionMs)?.let { seekNative(player, it) }
             }
             pausedAt = 0L
             player.start()
@@ -839,6 +865,17 @@ class PlaybackService : Service() {
         publish()
     }
 
+    private fun seekNative(player: MediaPlayer, target: Int) {
+        if (target * 100L > durationMs.toLong() * bufferPercent) bufferPercent = -1
+        if (Build.VERSION.SDK_INT >= 26) player.seekTo(target.toLong(), MediaPlayer.SEEK_CLOSEST)
+        else player.seekTo(target)
+    }
+
+    private fun seekRelative(delta: Int) {
+        readPosition()
+        seekPlayback(seeks.relative(positionMs, delta, durationMs).toLong())
+    }
+
     private fun seekPlayback(requested: Long,record:Boolean=true) {
         readPosition()
         sampleListening();listeningMeter.reset()
@@ -847,13 +884,13 @@ class PlaybackService : Service() {
         positionMs = requested.coerceIn(0L, maximum.toLong()).toInt()
         trace("Перемотка запрошена: "+requested+" мс; выбранная позиция="+positionMs+" мс")
         try {
-            if (!isLoading && mediaPlayer != null) {
-                pendingSeek = positionMs
+            val player = mediaPlayer
+            if (!isLoading && player != null) {
                 lastNetworkProgressAt=SystemClock.elapsedRealtime()
-                mediaPlayer?.seekTo(positionMs)
+                seeks.start(positionMs)?.let { seekNative(player, it) }
             }
         } catch (error: Exception) {
-            pendingSeek = null
+            seeks.reset()
             positionMs=previous
             playbackNote="Не удалось перемотать главу."
             trace("Ошибка перемотки: "+error.javaClass.simpleName+"; "+error.message)
@@ -1170,7 +1207,8 @@ class PlaybackService : Service() {
         refreshJob?.cancel()
         refreshJob = null
         generation++
-        pendingSeek = null
+        seeks.reset()
+        bufferPercent = -1
         try { mediaPlayer?.release() } catch (_: Exception) {}
         mediaPlayer = null
         isLoading = false
@@ -1319,7 +1357,8 @@ class PlaybackService : Service() {
         mutableState.value = ServicePlaybackState(bookTitle, sourceType, playlist, trackIndex,
             positionMs, durationMs, isPlaying, isLoading, mediaPlayer != null || isLoading,
             playbackSpeed, eqAvailable, remainingSleepSeconds(), sleepChapterTarget, errorMessage, playbackNote,
-            shakeListening=shakeRegistered, sleepRestartedAt=sleepRestartedAt,nextBookTitle=nextBookTitle)
+            shakeListening=shakeRegistered, sleepRestartedAt=sleepRestartedAt,nextBookTitle=nextBookTitle,
+            bufferPercent=bufferPercent)
         if(wasActive && !isPlaying && !isLoading)AbLibraryHousekeeping.request(applicationContext)
         AbGlassWidgets.publish(applicationContext,mutableState.value,periodic)
         schedulePulse()
