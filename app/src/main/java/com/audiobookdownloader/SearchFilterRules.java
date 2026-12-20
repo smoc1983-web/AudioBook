@@ -5,6 +5,7 @@ final class SearchFilterRules {
 
     static boolean matchesNarrator(String title, String narrator, String query) {
         String wanted = SearchBookIndex.normal(query);
-        return wanted.isEmpty() || SearchEditionIdentity.voiceKey(title, narrator).contains(wanted);
+        String actual = SearchEditionIdentity.voiceKey(title, narrator);
+        return wanted.isEmpty() || actual.contains(wanted) || SearchEditionIdentity.sameVoice(actual, wanted);
     }
 }

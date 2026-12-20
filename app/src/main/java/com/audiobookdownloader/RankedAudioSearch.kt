@@ -32,7 +32,7 @@ internal data class NarrationLookup(val ref:BookRef,val author:String,val voice:
         .removePrefix("www.").removePrefix("mob.").removePrefix("m.")
 
     fun match(prefs:SharedPreferences, candidate:BookLink):BookLink? {
-        if(voice.isBlank() || SearchEditionIdentity.voiceKey(candidate.title,candidate.narrator)!=voice)return null
+        if (!SearchEditionIdentity.sameVoice(SearchEditionIdentity.voiceKey(candidate.title, candidate.narrator), voice)) return null
         if(author.isNotBlank() && candidate.author.isBlank())return null
         val book=rankedAudioResult(prefs,BookRankingRules.Book("",ref.title,author,ref.url,ref.cover),candidate) ?: return null
         val alternatives=book.sources.filter { source ->
