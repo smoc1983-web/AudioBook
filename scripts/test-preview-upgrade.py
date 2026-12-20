@@ -1,4 +1,5 @@
 """Real published-baseline->next replacement and native old-updater validation in CI's emulator only."""
+import preview_device_checks
 import subprocess,json,os,re,uuid,hashlib,wave
 from pathlib import Path
 assert os.environ.get('CI')=='true','Never run on a user phone'
@@ -37,6 +38,8 @@ with zipfile.ZipFile(tests) as archive:
 # Only throwaway tests from this job are removed; no physical device or stable package is touched.
 subprocess.run(['adb','uninstall',package],capture_output=True);subprocess.run(['adb','uninstall',package+'.test'],capture_output=True);subprocess.run(['adb','uninstall',probe_package],capture_output=True)
 assert 'Success' in run('adb','install',str(old));assert 'Success' in run('adb','install','-t',str(tests))
+profile = dict(os.environ, PROFILE_TARGET=package)
+subprocess.run(['bash','scripts/test-signed-profile.sh','before'], env=profile, check=True)
 marker='upgrade-'+uuid.uuid4().hex
 markerfile=out/'upgrade-marker.txt';markerfile.write_text(marker)
 audio=out/'upgrade-audio.wav'
@@ -60,5 +63,8 @@ candidate_result=instrument('oldUpdaterAcceptsNewSignedApk','upgrade_apk','/data
 assert 'OLD_UPDATER_INSTALLER_CONFIRMATION_VERIFIED' in candidate_result,'Old installed updater did not show Android installation confirmation'
 assert 'Success' in run('adb','install','-r',str(new))
 instrument('installedUpgradeKeepsDataAndNewName','upgrade_marker',marker)
-previous=json.loads((baseline/'preview-update.json').read_text());result={'baselineCode':previous['versionCode'],'newCode':100000+int(os.environ['GITHUB_RUN_NUMBER']),'oldUpdaterAcceptedNewApk':True,'oldUpdaterOpenedSystemConfirmation':True,'systemConfirmationCancelledForHostReplacement':True,'releaseBaselineSeededBySameSignedInstrumentation':True,'standalonePlatformProbe':True,'probeHasNoAppImplementationCopies':True,'probeNeedsNoNewRuntimeBridge':True,'androidPackageReplacementSucceeded':True,'label':'Audiobook','settingsCollectionFolderAndPrivateFilePreserved':True,'certificateUnchanged':True,'installationMethod':'adb install -r in disposable emulator; user will confirm installer on phone','actualInAppNetworkDownloadTested':False,'physicalPhone':False,'newBuildType':'release','debuggable':False,'privateAudioFileChecksumPreserved':True,'googlePlayProtectVerdictTested':False}
+subprocess.run(['bash','scripts/test-signed-profile.sh','after'], env=profile, check=True)
+verified_sha=preview_device_checks.run_signed_suites(
+ new,Path('app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'),cert,run)
+previous=json.loads((baseline/'preview-update.json').read_text());result={'verifiedSha256':verified_sha,'verifiedSuites':preview_device_checks.SUITES,'baselineCode':previous['versionCode'],'newCode':100000+int(os.environ['GITHUB_RUN_NUMBER']),'oldUpdaterAcceptedNewApk':True,'oldUpdaterOpenedSystemConfirmation':True,'systemConfirmationCancelledForHostReplacement':True,'releaseBaselineSeededBySameSignedInstrumentation':True,'standalonePlatformProbe':True,'probeHasNoAppImplementationCopies':True,'probeNeedsNoNewRuntimeBridge':True,'androidPackageReplacementSucceeded':True,'label':'Audiobook','settingsCollectionFolderAndPrivateFilePreserved':True,'certificateUnchanged':True,'installationMethod':'adb install -r in disposable emulator; user will confirm installer on phone','actualInAppNetworkDownloadTested':False,'physicalPhone':False,'newBuildType':'release','debuggable':False,'privateAudioFileChecksumPreserved':True,'googlePlayProtectVerdictTested':False}
 (out/'installed-upgrade.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result))

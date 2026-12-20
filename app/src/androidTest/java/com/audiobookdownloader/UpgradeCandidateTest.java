@@ -31,10 +31,14 @@ public class UpgradeCandidateTest {
   Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
   assertEquals("com.audiobookdownloader.preview",c.getPackageName());String marker=args.getString("upgrade_marker");
   assertNotNull(marker);assertTrue(marker.matches("upgrade-[0-9a-f-]+"));
-  c.getSharedPreferences("audiobook_downloader",0).edit().putString("upgrade_marker",marker)
+  SharedPreferences before=c.getSharedPreferences("audiobook_downloader",0);
+  assertTrue(before.edit().putString("upgrade_marker",marker)
+   .putBoolean("upgrade_was_holiday",before.getBoolean("holiday_fireplace_applied_v1",false))
+   .putInt("glass_theme",10).putBoolean("experience_library_grid",true)
+   .putInt("book_progress_position_Upgrade book",54321)
    .putInt("player_last_position",54321).putString("library_tree_uri","content://com.android.externalstorage.documents/tree/primary%3ADownload%2FAudioBooks")
     .putString(BOOKMARK_KEY,BOOKMARK)
-   .putString("shelves_v1","[{\"n\":\"Проверка обновления\",\"b\":[]}]").commit();
+   .putString("shelves_v1","[{\"n\":\"Проверка обновления\",\"b\":[]},{\"n\":\"Upgrade shelf\",\"b\":[{\"t\":\"Upgrade book\",\"u\":\"\",\"c\":\"\"}]}]").commit());
   String[] names={"marker.txt","audio.wav","candidate.apk"};
   File[] targets={new File(c.getFilesDir(),"upgrade-marker.txt"),new File(c.getFilesDir(),"upgrade-audio.wav"),new File(c.getCacheDir(),"upgrade-candidate.apk")};
   for(int i=0;i<names.length;i++){
@@ -113,6 +117,13 @@ public class UpgradeCandidateTest {
    new PermissionSurfaceTest().installedPlayerHasNoScreenReaderOrPrivilegedTransferComponents();
   }
   assertEquals(marker,prefs.getString("upgrade_marker",""));assertTrue(hasShelf(c,prefs,"Проверка обновления"));
+  assertTrue(hasShelf(c,prefs,"Upgrade shelf"));
+  assertEquals(54321,prefs.getInt("book_progress_position_Upgrade book",-1));
+  assertTrue(prefs.getBoolean("experience_library_grid",false));
+  boolean wasHoliday=prefs.getBoolean("upgrade_was_holiday",false);
+  assertTrue(prefs.getBoolean("holiday_fireplace_applied_v1",false));
+  assertEquals(wasHoliday?10:11,prefs.getInt("glass_theme",-1));
+  if(!wasHoliday)assertEquals(10,prefs.getInt("holiday_fireplace_previous_theme",-1));
   assertEquals(BOOKMARK,prefs.getString(BOOKMARK_KEY,""));
   java.lang.reflect.Method loadBookmarks=targetClass(c,"BookmarkStoreKt")
       .getMethod("loadBookmarks",android.content.SharedPreferences.class,String.class,String.class);

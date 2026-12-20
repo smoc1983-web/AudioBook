@@ -2,9 +2,12 @@
 # Called only by the signed Test upgrade on a disposable Android emulator.
 set -euo pipefail
 version="$1"
-package=com.audiobookdownloader.test
+package="${PROFILE_TARGET:-com.audiobookdownloader.test}"
+[[ "$package" == com.audiobookdownloader.test || "$package" == com.audiobookdownloader.preview ]]
+[[ "${CI:-}" == true && "$(adb get-serialno)" == emulator-* ]]
 activity="$package/com.audiobookdownloader.MainActivity"
 dir=dist-test/performance
+if [[ "$package" == com.audiobookdownloader.preview ]]; then dir="${PREVIEW_UPGRADE_EVIDENCE_DIR:-startup-evidence}/performance"; fi
 mkdir -p "$dir"
 adb shell am start -W -n "$activity" >/dev/null
 sleep 3

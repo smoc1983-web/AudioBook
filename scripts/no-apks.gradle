@@ -1,0 +1,7 @@
+// Check the resolved graph before any packaging task can run, including plugin dependencies.
+gradle.taskGraph.whenReady { graph ->
+    def packages = graph.allTasks.findAll {
+        it.name ==~ /(?:package|install|bundle)(Debug|Release)(AndroidTest)?/
+    }
+    if (!packages.empty) throw new GradleException("APK packaging forbidden in source checks: " + packages)
+}
