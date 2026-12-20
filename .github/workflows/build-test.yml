@@ -48,12 +48,37 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/audiobook-image-tools"
           "$RUNNER_TEMP/audiobook-image-tools/bin/pip" install --disable-pip-version-check Pillow==11.3.0
           "$RUNNER_TEMP/audiobook-image-tools/bin/python" scripts/optimize-test-resources.py
-      - name: JVM tests, Android test compilation and lint for the primary channel
+      - name: Offline JVM checks, Android test compilation and lint
         run: |
-          gradle --build-cache --max-workers=2 --console=plain -I scripts/no-apks.gradle \
+          cat > "$RUNNER_TEMP/offline.gradle" <<'GROOVY'
+          gradle.beforeProject { project ->
+              project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  filter.excludeTestsMatching('com.audiobookdownloader.LiveCatalogTest')
+              }
+          }
+          GROOVY
+          gradle -I "$RUNNER_TEMP/offline.gradle" --build-cache --max-workers=2 --console=plain -I scripts/no-apks.gradle \
             -PaudiobookChannel=main :app:testDebugUnitTest :app:testReleaseUnitTest \
             :app:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestJavaWithJavac :app:lintRelease
           python3 scripts/check-android-lint.py app/build/reports/lint-results-release.xml
+          python3 scripts/check-unit-reports.py
+          test -z "$(find app/build -name '*.apk' -print -quit)"
+      - name: Live archive compatibility in both variants
+        timeout-minutes: 10
+        env:
+          RUN_SAVED_ARCHIVE_COMPATIBILITY: '1'
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          suite=com.audiobookdownloader.LiveCatalogTest
+          gradle --build-cache --max-workers=2 --console=plain -I scripts/no-apks.gradle \
+            -PaudiobookChannel=main :app:testDebugUnitTest --tests "$suite" --rerun \
+            :app:testReleaseUnitTest --tests "$suite" --rerun --continue
+          for variant in Debug Release; do
+            test -s "app/build/test-results/test${variant}UnitTest/TEST-$suite.xml"
+          done
           python3 scripts/check-unit-reports.py
           test -z "$(find app/build -name '*.apk' -print -quit)"
           echo 'Source checks only. The signed release still requires device and upgrade checks.' >> "$GITHUB_STEP_SUMMARY"
