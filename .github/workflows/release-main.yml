@@ -1,32 +1,34 @@
-name: AudioBook main - manual signed release
+name: Verify and publish the installed AudioBook channel
 on:
-  push:
-    branches: ['qa/main-release-125']
-    paths:
-      - '.github/workflows/release-main.yml'
-      - 'app/src/androidTest/**'
-  workflow_dispatch:
-    inputs:
-      release_number:
-        description: 'Версия 4.2.N (указать N, только после тестирования)'
-        type: string
-        required: true
-permissions:
-  contents: write
-  actions: read
-concurrency:
-  group: audiobook-primary-signed-release-${{ github.ref }}
-  cancel-in-progress: false
+  workflow_call:
+    secrets:
+      AUDIOBOOK_PREVIEW_KEYSTORE_BASE64:
+        required: false
 jobs:
-  verified-release:
+  verify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'smoc1983-web/AudioBook'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
-    env:
-      APP_NUMBER: ${{ inputs.release_number || '125' }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 65
+    outputs:
+      id: ${{ steps.save.outputs.artifact-id }}
+      sha: ${{ steps.proof.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Read explicit primary release number
+        env:
+          REQUEST: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PYTHON'
+          import os,re
+          number=re.match(r"^\[publish ([1-9][0-9]{2,5})\] ",os.environ["REQUEST"])[1]
+          with open(os.environ["GITHUB_ENV"],"a") as out:
+              print("APP_NUMBER="+number,file=out)
+          PYTHON
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,6 +38,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Android SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
+      # Read the existing legacy signer only. Never save a key in a cache or artifact.
       - uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/audiobook-preview-signing
@@ -70,7 +73,7 @@ jobs:
           assert baseline["versionCode"]<code
           print(f"Confirmed primary update {baseline['versionCode']} → {code}")
           PY
-      - name: Compress decorative backgrounds (same as Test release)
+      - name: Compress decorative backgrounds
         run: |
           python3 -m venv "$RUNNER_TEMP/audiobook-image-tools"
           "$RUNNER_TEMP/audiobook-image-tools/bin/pip" install --disable-pip-version-check Pillow==11.3.0
@@ -91,11 +94,18 @@ jobs:
           ls -l /dev/kvm
           test -r /dev/kvm
           test -w /dev/kvm
-      - name: Build, verify and lint
+      - name: Sign one release and instrumentation only
         run: |
-          python3 current/check.py
-          GITHUB_RUN_NUMBER="$APP_NUMBER" gradle :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease :upgradeProbe:assembleDebug -PaudiobookChannel=main --max-workers=2 --console=plain
+          GITHUB_RUN_NUMBER="$APP_NUMBER" gradle --build-cache --max-workers=2 --console=plain -PaudiobookChannel=main -PverifyPrimaryRelease=true :app:assembleRelease :app:assembleReleaseAndroidTest :app:lintRelease :upgradeProbe:assembleDebug
+          test ! -d app/build/outputs/apk/debug
           python3 scripts/check-android-lint.py app/build/reports/lint-results-release.xml
+      - name: Remove temporary signer
+        if: always()
+        run: rm -f "$RUNNER_TEMP/audiobook-preview-signing/preview.keystore"
+      - name: Check identity and original certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: GITHUB_RUN_NUMBER="$APP_NUMBER" python3 scripts/preview-release.py
       - name: Verify package replacement and data preservation on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -106,66 +116,43 @@ jobs:
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           script: |
-            GITHUB_RUN_NUMBER="$APP_NUMBER" gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.audiobookdownloader.CompactPlayerTest,com.audiobookdownloader.NovaListeningFeaturesTest,com.audiobookdownloader.BookProgressWidgetTest,com.audiobookdownloader.UpdateScreenTest,com.audiobookdownloader.CollectionTransferTest,com.audiobookdownloader.SearchScrollTest,com.audiobookdownloader.SearchEditionsTest,com.audiobookdownloader.SearchFiltersTest,com.audiobookdownloader.RankedAudioSearchTest,com.audiobookdownloader.OfficialSeriesTest,com.audiobookdownloader.EditionDownloadTest,com.audiobookdownloader.SourceHealthPanelTest,com.audiobookdownloader.SourceHealthAndroidTest,com.audiobookdownloader.RestoredCycleEvidenceTest,com.audiobookdownloader.AbCatalogIndexTest --max-workers=2 --console=plain
-            GITHUB_RUN_NUMBER="$APP_NUMBER" gradle :app:connectedDebugAndroidTest -PaudiobookChannel=main -Pandroid.testInstrumentationRunnerArguments.class=com.audiobookdownloader.LibraryExperienceTest,com.audiobookdownloader.BookDeletionTest,com.audiobookdownloader.CollectionDownloadTest,com.audiobookdownloader.Stage8ProgressFolderTest --max-workers=2 --console=plain
-            GITHUB_RUN_NUMBER="$APP_NUMBER" gradle :app:connectedDebugAndroidTest -PaudiobookChannel=main -Pandroid.testInstrumentationRunnerArguments.class=com.audiobookdownloader.SearchConcurrencyAndroidTest,com.audiobookdownloader.DownloadRetryTest,com.audiobookdownloader.DiscoveryHomeTest --max-workers=2 --console=plain
-            GITHUB_RUN_NUMBER="$APP_NUMBER" gradle :app:connectedDebugAndroidTest -PaudiobookChannel=main -Pandroid.testInstrumentationRunnerArguments.class=com.audiobookdownloader.FayrollPlaybackRegressionTest,com.audiobookdownloader.SeekHistoryAndroidTest --max-workers=2 --console=plain
             GITHUB_RUN_NUMBER="$APP_NUMBER" python3 scripts/test-preview-upgrade.py
-      - name: Validate original certificate and package signed assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: GITHUB_RUN_NUMBER="$APP_NUMBER" python3 scripts/preview-release.py
-      - name: Publish only the new approved version
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
+            python3 scripts/test-signed-primary.py
+      - id: proof
         run: |
-          tag="$(cat dist/tag.txt)"
-          test "$tag" = "preview-v$((100000+APP_NUMBER))"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'Refusing to replace an existing release' >&2
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          m=json.loads(Path("dist/preview-update.json").read_text())
-          Path("dist/release-notes.md").write_text("\n".join("- "+s for s in m["changes"])+"\n")
-          PY
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Audiobook 4.2.$APP_NUMBER" --notes-file dist/release-notes.md
-          gh release upload "$tag" dist/Audiobook-Preview.apk dist/preview-update.json --repo "$GITHUB_REPOSITORY"
-          python3 - <<'PY'
-          import hashlib,json,os,subprocess,time
-          from pathlib import Path
-          repo=os.environ["GITHUB_REPOSITORY"]
-          tag=f"preview-v{100000+int(os.environ['APP_NUMBER'])}"
-          names=["Audiobook-Preview.apk","preview-update.json"]
-          expected={n:"sha256:"+hashlib.sha256(open("dist/"+n,"rb").read()).hexdigest() for n in names}
-          for i in range(10):
-            releases=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/releases?per_page=100"],text=True))
-            matches=[r for r in releases if r["tag_name"]==tag]
-            assert len(matches)<=1,"Ambiguous primary release"
-            if matches:
-              release=matches[0]
-              actual={a["name"]:a.get("digest") for a in release["assets"] if a["state"]=="uploaded"}
-              if actual==expected and release["draft"] and release["prerelease"] and release["target_commitish"]==os.environ["GITHUB_SHA"]:
-                Path("dist/release-id.txt").write_text(str(release["id"]))
-                print("Verified draft release and all original SHA256 digests",tag)
-                break
-            time.sleep(3)
-          else:raise RuntimeError("GitHub sha256 not independently verified; leave release draft")
-          PY
-          RELEASE_ID="$(cat dist/release-id.txt)"
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -F prerelease=true -f make_latest=false >/dev/null
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '.draft')" = false
+          cmp app/build/outputs/apk/release/app-release.apk dist/Audiobook-Preview.apk
+          echo "sha=$(sha256sum dist/Audiobook-Preview.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: always()
+        id: save
         with:
-          name: audiobook-primary-release-checks
+          name: verified-primary-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            app/build/test-results/
-            app/build/reports/
-            startup-evidence/
+            dist/Audiobook-Preview.apk
             dist/preview-update.json
-          if-no-files-found: warn
-          retention-days: 14
+            startup-evidence/installed-upgrade.json
+            startup-evidence/primary-suites.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.verify.outputs.id }}
+          merge-multiple: true
+          path: candidate
+      - name: Publish the exact upgraded file and check the public feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
+        run: python3 scripts/publish-primary.py

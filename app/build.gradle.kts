@@ -9,6 +9,10 @@ require(selectedNativeAbi == "universal" || selectedNativeAbi in torrentNativeAb
 val nativeArtifacts = if (selectedNativeAbi == "universal") torrentNativeAbis.values.toList()
     else listOf(torrentNativeAbis.getValue(selectedNativeAbi))
 android {
+    if (providers.gradleProperty("verifyPrimaryRelease").orNull == "true") {
+        require(!testChannel)
+        testBuildType = "release"
+    }
     namespace="com.audiobookdownloader"
     compileSdk=36
     defaultConfig {

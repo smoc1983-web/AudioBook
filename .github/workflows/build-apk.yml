@@ -1,4 +1,4 @@
-name: AudioBook main - verify only
+name: AudioBook main - source checks and approved updates
 on:
   push:
     branches: [main, "improve/**"]
@@ -12,6 +12,7 @@ on:
       - 'current/**'
       - 'scripts/**'
       - '.github/workflows/build-apk.yml'
+      - '.github/workflows/release-main.yml'
   pull_request:
     branches: [main]
     paths-ignore: ['**.md', 'docs/**']
@@ -19,8 +20,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: audiobook-main-check-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ') && 'audiobook-primary-signed-release' || format('audiobook-main-check-{0}', github.ref) }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ')) }}
 jobs:
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'improve/')
@@ -87,3 +88,13 @@ jobs:
             app/build/test-results/*/TEST-*.xml
           retention-days: 5
           if-no-files-found: warn
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ') && needs.test.result == 'success'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/release-main.yml
+    secrets:
+      AUDIOBOOK_PREVIEW_KEYSTORE_BASE64: ${{ secrets.AUDIOBOOK_PREVIEW_KEYSTORE_BASE64 }}
