@@ -86,6 +86,9 @@ jobs:
         run: |
           cd phone-baseline/dist
           echo "e12ea6a9a1ac4e9b5f5c6b64746ea1427d37f8516e33181e5b8b15f1aced0d20  Audiobook-Preview-arm64-v8a.apk" | sha256sum -c -
+          echo "43ad5d3980ce7573441d6ef9cbc30cbc510bd0d810ad165f5b7148eb333a0bfd  Audiobook-Preview.apk" | sha256sum -c -
+          mkdir ../../phone-universal
+          mv Audiobook-Preview.apk preview-update.json ../../phone-universal/
           mv Audiobook-Preview-arm64-v8a.apk Audiobook-Preview.apk
           mv preview-arm64-v8a-update.json preview-update.json
           python3 -c 'import json; assert json.load(open("preview-update.json"))["versionCode"]==100152'
@@ -134,40 +137,8 @@ jobs:
           gradle --stop
           mkdir -p startup-evidence
           sha256sum dist/Audiobook-Preview.apk > startup-evidence/primary.sha256
-      - name: ARM64 signed upgrade on Google APIs with native bridge
-        id: arm
-        continue-on-error: ${{ github.ref == 'refs/heads/improve/audiobook-4.2.152' }}
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          disable-animations: true
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          emulator-boot-timeout: 420
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2
-          script: GITHUB_RUN_NUMBER="$APP_NUMBER" ${{ github.ref == 'refs/heads/main' && 'PREVIEW_PACKAGE_ABI=arm64-v8a' || 'PREVIEW_UPGRADE_BASELINE_DIR=phone-baseline/dist PREVIEW_FORCE_ARM64=1' }} python3 scripts/test-preview-upgrade.py
-      - name: Restore lost emulator once with the identical signed APK
-        id: arm_recovery
-        if: "!cancelled() && steps.arm.outcome == 'failure' && hashFiles('startup-evidence/emulator-disconnected') != ''"
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          disable-animations: true
-          target: google_apis
-          arch: x86_64
-          profile: pixel_4
-          emulator-boot-timeout: 420
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2
-          script: GITHUB_RUN_NUMBER="$APP_NUMBER" ${{ github.ref == 'refs/heads/main' && 'PREVIEW_PACKAGE_ABI=arm64-v8a' || 'PREVIEW_UPGRADE_BASELINE_DIR=phone-baseline/dist PREVIEW_FORCE_ARM64=1' }} python3 scripts/test-preview-upgrade.py
-      - name: Require completed ARM64 verification
-        if: "!cancelled() && steps.pack.outcome == 'success'"
-        run: |
-          test "${{ steps.arm.outcome }}" = success || test "${{ steps.arm_recovery.outcome }}" = success
-          test -s startup-evidence/installed-arm64.json
-          sha256sum -c startup-evidence/primary.sha256
       - name: Verify package replacement and data preservation on emulator
-        if: "!cancelled() && steps.pack.outcome == 'success'"
+        if: success()
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -179,8 +150,68 @@ jobs:
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           script: |
+            if [ "$GITHUB_REF" != refs/heads/main ]; then PREVIEW_UPGRADE_EVIDENCE_DIR=startup-evidence/previous PREVIEW_UPGRADE_BASELINE_DIR=phone-universal GITHUB_RUN_NUMBER="$APP_NUMBER" python3 scripts/test-preview-upgrade.py; fi
             GITHUB_RUN_NUMBER="$APP_NUMBER" python3 scripts/test-preview-upgrade.py
             python3 scripts/test-signed-primary.py
+      - name: Check both native replacements and signed suites before retaining the candidate
+        if: github.ref == 'refs/heads/improve/audiobook-4.2.152'
+        run: |
+          sha256sum -c startup-evidence/primary.sha256
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          digest=hashlib.sha256(pathlib.Path("dist/Audiobook-Preview.apk").read_bytes()).hexdigest()
+          for name,code in (("previous/installed-upgrade",100152),("installed-upgrade",100151),("primary-suites",None)):
+              proof=json.load(open("startup-evidence/"+name+".json"))
+              assert proof["sha256"]==digest
+              if code: assert proof["baselineCode"]==code and proof["newCode"]==100153
+          PY
+      - name: Retain the API 37 checked file for ARM verification without rebuilding
+        if: github.ref == 'refs/heads/improve/audiobook-4.2.152'
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-api37-${{ github.sha }}
+          path: |
+            dist/Audiobook-Preview.apk
+            dist/preview-update.json
+            startup-evidence/installed-upgrade.json
+            startup-evidence/previous/installed-upgrade.json
+            startup-evidence/primary-suites.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: ARM64 signed upgrade on Google APIs with native bridge
+        id: arm
+        continue-on-error: ${{ github.ref == 'refs/heads/improve/audiobook-4.2.152' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          disable-animations: true
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -skin 720x1280 -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 4
+          script: GITHUB_RUN_NUMBER="$APP_NUMBER" ${{ github.ref == 'refs/heads/main' && 'PREVIEW_PACKAGE_ABI=arm64-v8a' || 'PREVIEW_UPGRADE_BASELINE_DIR=phone-baseline/dist PREVIEW_FORCE_ARM64=1' }} python3 scripts/test-preview-upgrade.py
+      - name: Restore lost emulator once with the identical signed APK
+        id: arm_recovery
+        if: "!cancelled() && steps.arm.outcome == 'failure' && hashFiles('startup-evidence/emulator-disconnected') != ''"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          disable-animations: true
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: recovery
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 4
+          script: GITHUB_RUN_NUMBER="$APP_NUMBER" ${{ github.ref == 'refs/heads/main' && 'PREVIEW_PACKAGE_ABI=arm64-v8a' || 'PREVIEW_UPGRADE_BASELINE_DIR=phone-baseline/dist PREVIEW_FORCE_ARM64=1' }} python3 scripts/test-preview-upgrade.py
+      - name: Require completed ARM64 verification
+        if: "!cancelled() && steps.pack.outcome == 'success'"
+        run: |
+          test "${{ steps.arm.outcome }}" = success || test "${{ steps.arm_recovery.outcome }}" = success
+          test -s startup-evidence/installed-arm64.json
+          sha256sum -c startup-evidence/primary.sha256
       - id: proof
         run: |
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
@@ -199,6 +230,7 @@ jobs:
           echo "sha=$(sha256sum dist/Audiobook-Preview.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         id: save
+        if: github.ref == 'refs/heads/main'
         with:
           name: verified-primary-${{ github.sha }}-${{ github.run_attempt }}
           path: |
@@ -211,6 +243,15 @@ jobs:
             startup-evidence/primary-suites.json
           if-no-files-found: error
           compression-level: 0
+          retention-days: 7
+
+      - name: Retain ARM64 proof for this same candidate
+        if: github.ref == 'refs/heads/improve/audiobook-4.2.152'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-proof-${{ github.sha }}
+          path: startup-evidence/installed-arm64.json
+          if-no-files-found: error
           retention-days: 7
 
   publish:
