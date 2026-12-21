@@ -6,6 +6,18 @@ def run(*args):
  timeout=240 if 'instrument' in args else 90
  try:
   return subprocess.check_output(list(args),text=True,stderr=subprocess.STDOUT,timeout=timeout)
+ except subprocess.CalledProcessError as error:
+  # No retry for failed assertions or an app crash on a running emulator.
+  if error.returncode==255 and 'instrument' in args and os.environ.get('PREVIEW_FORCE_ARM64')=='1':
+   import time
+   for _ in range(3):
+    time.sleep(3)
+    if subprocess.run(['adb','get-state'],capture_output=True,timeout=10).stdout.strip()==b'device':
+     break
+   else:
+    Path('startup-evidence/emulator-disconnected').touch()
+    print('Lost the disposable emulator during instrumentation',flush=True)
+  raise
  except subprocess.TimeoutExpired:
   print('ADB deadline:',timeout,'seconds',flush=True)
   result=subprocess.run(['adb','logcat','-b','crash','-d','-v','raw'],text=True,capture_output=True,timeout=10)
