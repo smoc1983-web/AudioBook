@@ -180,7 +180,8 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
                         AbSourceTrace.check(sourceContext,source.site,if(empty)"EMPTY" else "UNCONFIRMED")
                         return@async
                     }
-                    if(!abOpenedBookMatches(book,loaded.title,loaded.author)){
+                    if(abEditionProblem(AbBookOpen(book,source.url),loaded.page.ifBlank{source.url},
+                            loaded.title,loaded.author,loaded.narrator,loaded.preview)!=null){
                         AbSourceAvailability.recordMismatch(prefs,book,source.url)
                         AbSourceTrace.check(sourceContext,source.site,"IDENTITY_MISMATCH",loaded.player.tracks.size)
                         return@async

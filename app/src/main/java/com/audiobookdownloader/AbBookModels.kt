@@ -66,7 +66,38 @@ enum class AppPage {
 }
 
 // The selected source belongs to this request; failures never replace it with another site.
-internal data class AbBookOpen(val book:BookLink,val sourceUrl:String)
+internal data class AbBookOpen(val book:BookLink,val sourceUrl:String,val direct:Boolean=false)
+internal fun abEditionProblem(open:AbBookOpen, page:String, title:String, author:String,
+                             narrator:String="", preview:Boolean=false):String? {
+    val book=open.book
+    val work=if(preview)title.removeSuffix(" (ознакомительный фрагмент)") else title
+    if(work.isBlank())return "Источник не сообщил название книги. Откройте страницу на сайте."
+    val original=runCatching { java.net.URI(open.sourceUrl) }.getOrNull()
+    val destination=runCatching { java.net.URI(page) }.getOrNull()
+    val moved=original==null||destination==null||
+        original.rawPath.orEmpty().trimEnd('/')!=destination.rawPath.orEmpty().trimEnd('/')||
+        original.rawQuery!=destination.rawQuery
+    if(open.direct){
+        if(!moved)return null
+        return "Адрес книги изменился. Откройте новую страницу на сайте и проверьте издание."
+    }
+    // Older Akniga sidebar cards concatenated caption, performer and comment count.
+    // Reconstruct that exact label from this page, never trim a bare volume number.
+    val legacyCaption=!moved&&original?.host=="akniga.org"&&book.author.isBlank()&&
+        author.isNotBlank()&&narrator.isNotBlank()&&book.cycles.isEmpty()&&
+        book.title.substringBeforeLast(' ')=="$author – $work $narrator"&&
+        book.title.substringAfterLast(' ').toUIntOrNull()!=null
+    if(!legacyCaption&&!abOpenedBookMatches(book,work,author))
+        return "Название, том или автор на странице не совпадают с карточкой. Обновите результаты или выберите другое издание."
+    val expected=SearchEditionIdentity.voiceKey(book.title,book.narrator)
+    val actual=SearchEditionIdentity.voiceKey(work,narrator)
+    if(expected.isNotEmpty()&&actual.isNotEmpty()&&!SearchEditionIdentity.sameVoice(expected,actual))
+        return "На странице указан другой чтец. Выберите нужную озвучку."
+    if(moved&&(book.author.isBlank()||author.isBlank()||expected.isBlank()||actual.isBlank()))
+        return "Адрес изменился, подтвердить автора и озвучку не удалось. Проверьте издание на сайте."
+    return null
+}
+
 internal fun abOpenedBookMatches(book:BookLink,title:String,author:String):Boolean {
     if(book.cycles.isEmpty())return OpenedBookIdentity.matches(book.title,title,book.author,author,"",null)
     // Require a known cycle/volume; do not strip arbitrary words or numbers from titles.

@@ -35,13 +35,13 @@ public final class OpenedBookIdentity {
         s=SEO.matcher(s).replaceFirst("");
         s=s.replaceFirst("(?iu)\\s*\\(\\s*\\+?\\s*бонус\\s*\\)\\s*$","");
         // A named bonus story appended to an explicitly numbered volume is not another volume.
-        s=s.replaceFirst("(?iu)(\\bтом\\s+(?:\\d+|[ivxlcdm]+|первый|второй))\\s*;\\s*\\+\\s*рассказ\\s+[^;]+$","$1");
+        s=s.replaceFirst("(?iu)((?<![\\p{L}\\p{N}_])том\\s+(?:\\d+|[ivxlcdm]+|первый|второй))\\s*;\\s*\\+\\s*рассказ\\s+[^;]+$","$1");
         return trim(s);
     }
     public static String titleKey(String value){
         // Explicit volume words only; the work name and the volume number remain significant.
-        String s=value.replaceAll("(?iu)\\b(том|часть|книга)\\s+перв(?:ый|ая|ое)(?=\\s|[.!,]|$)","$1 1")
-            .replaceAll("(?iu)\\b(том|часть|книга)\\s+втор(?:ой|ая|ое)(?=\\s|[.!,]|$)","$1 2");
+        String s=value.replaceAll("(?iu)(?<![\\p{L}\\p{N}_])(том|часть|книга)\\s+перв(?:ый|ая|ое)(?=\\s|[.!,]|$)","$1 1")
+            .replaceAll("(?iu)(?<![\\p{L}\\p{N}_])(том|часть|книга)\\s+втор(?:ой|ая|ое)(?=\\s|[.!,]|$)","$1 2");
         return SeriesAuthorityRules.title(s);
     }
     private static final class Part {

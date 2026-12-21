@@ -51,7 +51,14 @@ abstract class BookWebsiteTask(protected val web: WebView) {
     }
 }
 
-private fun abIsBookDetailAddress(address:String):Boolean {
+internal fun abSourceHttpMessage(code:Int)=when(code){
+    401,403,451 -> "Источник ограничил доступ (HTTP $code). Проверьте страницу на сайте."
+    404,410 -> "Страница или список глав недоступны (HTTP $code). Обновите подборку или найдите другое издание."
+    429 -> "Источник ограничил частоту запросов. Повторите позже (HTTP 429)."
+    else -> "Источник вернул HTTP $code. Повторите позже."
+}
+
+internal fun abIsBookDetailAddress(address:String):Boolean {
     val uri=Uri.parse(address)
     val host=uri.host.orEmpty().lowercase(java.util.Locale.ROOT)
     val path=uri.path.orEmpty()
@@ -97,6 +104,7 @@ internal class AbOpenPageTask(web:WebView,private val address:String,
     private var analysisJob:kotlinx.coroutines.Job?=null
 
     init {
+        if(abIsBookDetailAddress(address))web.settings.cacheMode=android.webkit.WebSettings.LOAD_NO_CACHE
         web.webViewClient=object:AbBookWebViewClient({
             finish(null,"Браузер страницы закрыт системой. Повторите открытие книги.")
         }) {
@@ -141,7 +149,7 @@ internal class AbOpenPageTask(web:WebView,private val address:String,
             override fun onReceivedHttpError(view:WebView?,request:android.webkit.WebResourceRequest?,
                 errorResponse:android.webkit.WebResourceResponse?) {
                 if(request?.isForMainFrame==true)
-                    finish(null,"Источник вернул HTTP "+(errorResponse?.statusCode ?: 0)+". Повторите позже.")
+                    finish(null,abSourceHttpMessage(errorResponse?.statusCode ?: 0))
             }
             override fun onReceivedSslError(view:WebView?,ssl:android.webkit.SslErrorHandler?,
                 error:android.net.http.SslError?) {
@@ -201,6 +209,15 @@ internal class AbOpenPageTask(web:WebView,private val address:String,
                 val parseError=root.optString("error")
                 if(parseError.isNotBlank()) {
                     finish(null,"Ошибка разбора страницы: "+parseError.take(200))
+                    return@launch
+                }
+                if(root.optString("sourceError").isNotBlank()){
+                    finish(null,root.optString("sourceError"))
+                    return@launch
+                }
+                page=web.url ?: page
+                if(abIsBookDetailAddress(address)&&!abIsBookDetailAddress(page)){
+                    finish(null,"Вместо книги открылась другая страница. Обновите подборку или откройте ссылку на сайте.")
                     return@launch
                 }
                 abEnrichAzbyka(web,root,page)

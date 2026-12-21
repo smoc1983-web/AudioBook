@@ -17,7 +17,6 @@ internal class AbAppUiState(private val prefs: android.content.SharedPreferences
     var searchRetry by mutableStateOf<AbSearchRetry?>(null)
     var retryAnswered by mutableStateOf<Set<String>>(emptySet())
     var searchReports by mutableStateOf<Map<String, SiteSearchResult>>(emptyMap())
-    var attemptedAudioSources=emptySet<String>()
     var rankedSearch by mutableStateOf<BookRankingRules.Book?>(null)
     var narrationSearch by mutableStateOf<NarrationLookup?>(null)
     var detectedCycle by mutableStateOf<BookCycle?>(null)

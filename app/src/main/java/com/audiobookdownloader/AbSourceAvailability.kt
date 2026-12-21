@@ -17,7 +17,7 @@ internal object AbSourceAvailability {
         return PREFIX+buildString(digest.size*2){for(byte in digest){val n=byte.toInt() and 255;append("0123456789abcdef"[n ushr 4]);append("0123456789abcdef"[n and 15])}}
     }
     // A rejected work/source pair is not a global ban on the website or even on this URL.
-    private fun mismatchKey(book:BookLink,url:String)=key(url)+"_identity_"+key(SeriesAuthorityRules.title(book.title)+"|"+SeriesAuthorityRules.author(book.author))
+    private fun mismatchKey(book:BookLink,url:String)=key(url)+"_identity_v2_"+key(SeriesAuthorityRules.title(book.title)+"|"+SeriesAuthorityRules.author(book.author)+"|"+SearchEditionIdentity.voiceKey(book.title,book.narrator))
     fun recordMismatch(prefs:SharedPreferences,book:BookLink,url:String,now:Long=System.currentTimeMillis()){
         prefs.edit().putString(mismatchKey(book,url),now.toString()).apply()
     }

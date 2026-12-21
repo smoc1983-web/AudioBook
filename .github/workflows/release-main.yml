@@ -6,7 +6,7 @@ on:
         required: false
 jobs:
   verify:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 153] '))) && github.repository == 'smoc1983-web/AudioBook'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 154] '))) && github.repository == 'smoc1983-web/AudioBook'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -163,7 +163,7 @@ jobs:
           for name,code in (("previous/installed-upgrade",100152),("installed-upgrade",100151),("primary-suites",None)):
               proof=json.load(open("startup-evidence/"+name+".json"))
               assert proof["sha256"]==digest
-              if code: assert proof["baselineCode"]==code and proof["newCode"]==100153
+              if code: assert proof["baselineCode"]==code and proof["newCode"]==100154
           PY
       - name: Retain the API 37 checked file for ARM verification without rebuilding
         if: github.ref == 'refs/heads/improve/audiobook-4.2.152'
@@ -224,7 +224,7 @@ jobs:
           for name,code in (("installed-arm64",100152),("installed-upgrade",100151),("primary-suites",None)):
               proof=json.load(open("startup-evidence/"+name+".json"))
               assert proof["sha256"]==digest
-              if code: assert proof["baselineCode"]==code and proof["newCode"]==100153
+              if code: assert proof["baselineCode"]==code and proof["newCode"]==100154
           PY
           fi
           echo "sha=$(sha256sum dist/Audiobook-Preview.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
