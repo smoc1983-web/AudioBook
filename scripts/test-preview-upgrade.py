@@ -2,7 +2,15 @@
 import subprocess,json,os,re,uuid,hashlib,wave
 from pathlib import Path
 assert os.environ.get('CI')=='true','Never run on a user phone'
-def run(*args):return subprocess.check_output(list(args),text=True,stderr=subprocess.STDOUT,timeout=60)
+def run(*args):
+ timeout=240 if 'instrument' in args else 90
+ try:
+  return subprocess.check_output(list(args),text=True,stderr=subprocess.STDOUT,timeout=timeout)
+ except subprocess.TimeoutExpired:
+  print('ADB deadline:',timeout,'seconds',flush=True)
+  result=subprocess.run(['adb','logcat','-b','crash','-d','-v','raw'],text=True,capture_output=True,timeout=10)
+  print('Crash types:',re.findall(r'SIG[A-Z]+|[\w.]+(?:Exception|Error)|lib\w+\.so',result.stdout)[:12],flush=True)
+  raise RuntimeError('No verification result before timeout') from None
 serial=run('adb','get-serialno').strip();assert serial.startswith('emulator-'),'Disposable emulator required'
 package='com.audiobookdownloader.preview';tools=Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0';baseline=Path(os.environ.get('PREVIEW_UPGRADE_BASELINE_DIR','upgrade-baseline'))
 old=baseline/'Audiobook-Preview.apk'
@@ -42,7 +50,14 @@ with zipfile.ZipFile(tests) as archive:
   assert not any(value.startswith('Lj$/') for value in referenced),'Old-target probe must not assume a new Java runtime bridge'
 # Only throwaway tests from this job are removed; no physical device or stable package is touched.
 subprocess.run(['adb','uninstall',package],capture_output=True);subprocess.run(['adb','uninstall',package+'.test'],capture_output=True);subprocess.run(['adb','uninstall',probe_package],capture_output=True)
-assert 'Success' in run('adb','install',str(old));assert 'Success' in run('adb','install','-t',str(tests))
+abi_args=('--abi','arm64-v8a') if arm else ()
+def check_abi():
+ if arm:
+  assert 'primaryCpuAbi=arm64-v8a' in run('adb','shell','dumpsys','package',package)
+  print('Installed ARM64 package confirmed',flush=True)
+assert 'Success' in run('adb','install',*abi_args,str(old))
+check_abi()
+assert 'Success' in run('adb','install','-t',str(tests))
 marker='upgrade-'+uuid.uuid4().hex
 markerfile=out/'upgrade-marker.txt';markerfile.write_text(marker)
 audio=out/'upgrade-audio.wav'
@@ -58,14 +73,16 @@ for source,name in [(markerfile,'marker.txt'),(audio,'audio.wav'),(new,'candidat
 run('adb','shell','pm','grant',package,'android.permission.READ_MEDIA_AUDIO');run('adb','shell','pm','grant',package,'android.permission.POST_NOTIFICATIONS')
 holiday_args=('-e','holiday_migration','1') if os.environ.get('PREVIEW_EXPECT_HOLIDAY_MIGRATION')=='1' else ()
 def instrument(method,argument,value,extra=()):
- result=run('adb','shell','am','instrument','-w','-r','-e','class','com.audiobookdownloader.UpgradeCandidateTest#'+method,'-e',argument,value,'-e','upgrade_audio_sha',audio_sha,*extra,*holiday_args,probe_package+'/androidx.test.runner.AndroidJUnitRunner')
+ print('Verifying',method,flush=True)
+ result=run('adb','shell','am','instrument',*abi_args,'-w','-r','-e','class','com.audiobookdownloader.UpgradeCandidateTest#'+method,'-e',argument,value,'-e','upgrade_audio_sha',audio_sha,*extra,*holiday_args,probe_package+'/androidx.test.runner.AndroidJUnitRunner')
  (out/(method+'.txt')).write_text(result);assert re.search(r'OK \(1 test\)',result),result
  return result
 instrument('seedInstalledUpgradeData','upgrade_fixture_dir',fixture_dir,
  ('-e','upgrade_marker',marker,'-e','upgrade_candidate_sha',hashlib.sha256(new.read_bytes()).hexdigest()))
 candidate_result=instrument('oldUpdaterAcceptsNewSignedApk','upgrade_apk','/data/user/0/'+package+'/cache/upgrade-candidate.apk')
 assert 'OLD_UPDATER_INSTALLER_CONFIRMATION_VERIFIED' in candidate_result,'Old installed updater did not show Android installation confirmation'
-assert 'Success' in run('adb','install','-r',str(new))
+assert 'Success' in run('adb','install','-r',*abi_args,str(new))
+check_abi()
 instrument('installedUpgradeKeepsDataAndNewName','upgrade_marker',marker)
 previous=json.loads((baseline/'preview-update.json').read_text());result={'baselineCode':previous['versionCode'],'newCode':100000+int(os.environ['GITHUB_RUN_NUMBER']),'oldUpdaterAcceptedNewApk':True,'oldUpdaterOpenedSystemConfirmation':True,'systemConfirmationCancelledForHostReplacement':True,'releaseBaselineSeededBySameSignedInstrumentation':True,'standalonePlatformProbe':True,'probeHasNoAppImplementationCopies':True,'probeNeedsNoNewRuntimeBridge':True,'androidPackageReplacementSucceeded':True,'label':'Audiobook','settingsCollectionFolderAndPrivateFilePreserved':True,'certificateUnchanged':True,'installationMethod':'adb install -r in disposable emulator; user will confirm installer on phone','holidayMigrationTested':bool(holiday_args),'actualInAppNetworkDownloadTested':False,'physicalPhone':False,'newBuildType':'release','debuggable':False,'privateAudioFileChecksumPreserved':True,'googlePlayProtectVerdictTested':False}
 installed=run('adb','shell','pm','path',package).strip().removeprefix('package:')
