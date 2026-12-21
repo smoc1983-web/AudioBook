@@ -106,3 +106,14 @@ tasks.register("auditRuntimeDependencies") {
         report.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(modules)) + "\n")
     }
 }
+
+// AGP 8.10.1 runs L8 separately for the release and its instrumentation.
+// The runner's reduced j$ classes can shadow methods needed by Room at startup.
+// Only the disposable test module needs the full Java compatibility library.
+if (providers.gradleProperty("verifyPrimaryRelease").orNull == "true") {
+    tasks.withType<com.android.build.gradle.internal.tasks.L8DexDesugarLibTask>().configureEach {
+        if (name == "l8DexDesugarLibReleaseAndroidTest") {
+            keepRulesConfigurations.add("-keep class j\$.** { *; }")
+        }
+    }
+}

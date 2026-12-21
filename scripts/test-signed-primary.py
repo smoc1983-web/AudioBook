@@ -36,6 +36,8 @@ def diagnostics(output):
         print("CI failure", tests[:1], causes[:8], (project[:6]+frames[:3]+frames[-3:]),flush=True)
         for cause in re.split("Caused by: ",block)[1:6]:
             print("Cause frames", re.findall(r"\bat ([\w.$<>]+\([\w.$:-]+\))",cause)[:5], flush=True)
+        for method in re.findall(r'NoSuchMethodError: [^\n]*?method ([\w$./;()\[<>-]+)',block):
+            print("Missing method", method[:160], flush=True)
         for cls in re.findall(r'(?:class "|descriptor: L|ClassNotFoundException: )([a-zA-Z0-9_.$/]+)',block):
             if cls.startswith(("androidx.", "androidx/", "com.audiobookdownloader.", "com/audiobookdownloader/")):
                 print("Missing class", cls, flush=True)
