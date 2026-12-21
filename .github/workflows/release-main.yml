@@ -6,7 +6,7 @@ on:
         required: false
 jobs:
   verify:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 152] '))) && github.repository == 'smoc1983-web/AudioBook'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 153] '))) && github.repository == 'smoc1983-web/AudioBook'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -73,6 +73,22 @@ jobs:
           assert baseline["versionCode"]<code
           print(f"Confirmed primary update {baseline['versionCode']} → {code}")
           PY
+      - name: Load the exact Galaxy baseline for candidate verification
+        if: github.ref == 'refs/heads/improve/audiobook-4.2.152'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50754949136
+          name: verified-primary-fba2a27fcf65bbadf5c5935d477b7956584ae2df-1
+          path: phone-baseline
+      - name: Check phone baseline identity
+        if: github.ref == 'refs/heads/improve/audiobook-4.2.152'
+        run: |
+          cd phone-baseline/dist
+          echo "e12ea6a9a1ac4e9b5f5c6b64746ea1427d37f8516e33181e5b8b15f1aced0d20  Audiobook-Preview-arm64-v8a.apk" | sha256sum -c -
+          mv Audiobook-Preview-arm64-v8a.apk Audiobook-Preview.apk
+          mv preview-arm64-v8a-update.json preview-update.json
+          python3 -c 'import json; assert json.load(open("preview-update.json"))["versionCode"]==100152'
       - name: Compress decorative backgrounds
         run: |
           python3 -m venv "$RUNNER_TEMP/audiobook-image-tools"
@@ -106,8 +122,10 @@ jobs:
         run: |
           export GITHUB_RUN_NUMBER="$APP_NUMBER"
           python3 scripts/preview-release.py
-          gradle --build-cache --max-workers=2 --console=plain -PaudiobookChannel=main -PverifyPrimaryRelease=true -PaudiobookNativeAbi=arm64-v8a :app:assembleRelease
-          PREVIEW_PACKAGE_ABI=arm64-v8a python3 scripts/preview-release.py
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            gradle --build-cache --max-workers=2 --console=plain -PaudiobookChannel=main -PverifyPrimaryRelease=true -PaudiobookNativeAbi=arm64-v8a :app:assembleRelease
+            PREVIEW_PACKAGE_ABI=arm64-v8a python3 scripts/preview-release.py
+          fi
       - name: Remove temporary signer
         if: always()
         run: rm -f "$RUNNER_TEMP/audiobook-preview-signing/preview.keystore"
@@ -121,7 +139,7 @@ jobs:
           profile: pixel_6
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
-          script: PREVIEW_PACKAGE_ABI=arm64-v8a GITHUB_RUN_NUMBER="$APP_NUMBER" python3 scripts/test-preview-upgrade.py
+          script: GITHUB_RUN_NUMBER="$APP_NUMBER" ${{ github.ref == 'refs/heads/main' && 'PREVIEW_PACKAGE_ABI=arm64-v8a' || 'PREVIEW_UPGRADE_BASELINE_DIR=phone-baseline/dist PREVIEW_FORCE_ARM64=1' }} python3 scripts/test-preview-upgrade.py
       - name: Verify package replacement and data preservation on emulator
         if: "!cancelled() && steps.pack.outcome == 'success'"
         uses: reactivecircus/android-emulator-runner@v2
@@ -139,7 +157,19 @@ jobs:
             python3 scripts/test-signed-primary.py
       - id: proof
         run: |
-          cmp app/build/outputs/apk/release/app-release.apk dist/Audiobook-Preview-arm64-v8a.apk
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            cmp app/build/outputs/apk/release/app-release.apk dist/Audiobook-Preview-arm64-v8a.apk
+          else
+            cmp app/build/outputs/apk/release/app-release.apk dist/Audiobook-Preview.apk
+            python3 - <<'PY'
+          import json,hashlib,pathlib
+          digest=hashlib.sha256(pathlib.Path("dist/Audiobook-Preview.apk").read_bytes()).hexdigest()
+          for name,code in (("installed-arm64",100152),("installed-upgrade",100151),("primary-suites",None)):
+              proof=json.load(open("startup-evidence/"+name+".json"))
+              assert proof["sha256"]==digest
+              if code: assert proof["baselineCode"]==code and proof["newCode"]==100153
+          PY
+          fi
           echo "sha=$(sha256sum dist/Audiobook-Preview.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         id: save

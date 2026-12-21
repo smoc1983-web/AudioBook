@@ -27,7 +27,7 @@ internal object AbSearchCoordinator {
         sources.distinct().map {site ->
             val enqueued=System.nanoTime()
             async {
-            slots.withPermit {
+            val measured=slots.withPermit {
                 val started=System.nanoTime()
                 val result=try {withTimeout(timeoutMs(site)) {fetch(site)}}
                 catch(error: TimeoutCancellationException) {
@@ -37,8 +37,10 @@ internal object AbSearchCoordinator {
                 catch(error: Exception) {SiteSearchResult(emptyList(),"Не удалось выполнить поиск на этом сайте")}
                 currentCoroutineContext().ensureActive()
                 val elapsed=((System.nanoTime()-started)/1_000_000L).coerceIn(0L,300_000L)
-                delivery.withLock { report(site,result.copy(durationMs=elapsed,queueMs=((started-enqueued)/1_000_000L).coerceAtLeast(0))) }
+                result.copy(durationMs=elapsed,queueMs=((started-enqueued)/1_000_000L).coerceAtLeast(0))
             }
+            // The browser is closed. Slow delivery must not occupy a network slot.
+            delivery.withLock { report(site,measured) }
         }}.awaitAll()
         Unit
     }
@@ -68,7 +70,7 @@ internal object AbSearchCoordinator {
             observeFresh(site,fresh)
             val old=saved[site]
             val result=if(old!=null && old.books.isNotEmpty() && fresh.error.isNotBlank()){
-                if(fresh.books.isEmpty())old.copy(error=fresh.error,fromCache=true,durationMs=fresh.durationMs)
+                if(fresh.books.isEmpty())old.copy(error=fresh.error,fromCache=true,durationMs=fresh.durationMs,queueMs=fresh.queueMs)
                 else fresh.copy(books=(fresh.books+old.books).distinctBy{it.url},fromCache=true)
             }else fresh
             report(site,result)

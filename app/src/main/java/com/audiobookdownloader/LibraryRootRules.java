@@ -40,6 +40,13 @@ final class LibraryRootRules {
   for(int n=0;n<value.length();n++)if(Character.isISOControl(value.charAt(n)))return "";
   return value;
  }
+ // Only an explicit, persisted picker result may replace a stale spelling of a tree URI.
+ static List<String> reconnect(List<String> rows,String raw) {
+  List<String> next=add(rows,raw);
+  String key=treeKey(raw);
+  for(int i=0;i<rows.size();i++)if(treeKey(rows.get(i)).equals(key))next.set(i,raw);
+  return next;
+ }
  static List<String> add(List<String> rows,String raw) {
   String key=treeKey(raw);if(key.isEmpty())throw new IllegalArgumentException("Нужна ссылка системного выбора папки");
   ArrayList<String> result=new ArrayList<>(rows);

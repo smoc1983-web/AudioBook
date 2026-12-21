@@ -36,6 +36,8 @@ internal fun scanLibraryRoots(c:Context,snapshot:LibraryRootsState):LibraryRoots
                 try{add(child.uri,child.name,libraryDocuments(c,tree,child.uri))}
                 catch(_:Exception){issues[key]="Часть книг недоступна. Проверьте доступ к папке."}
             }
+        }catch(_:SecurityException){
+            issues[key]="Нет доступа к папке. Выберите её повторно в системном окне."
         }catch(_:Exception){issues[key]="Папка недоступна. Подключите носитель или выберите её снова."}
     }
     val saved=origins.save()

@@ -4,6 +4,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitAll
 import androidx.compose.foundation.layout.size
 import android.app.DownloadManager
@@ -1825,7 +1826,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                     val openedCatalogueCard=if(ranked==null && narration==null && !force)
                         abOpenedCatalogMatch(prefs,requestQuery,requestSources) else null
                     fun active()=requestId==unifiedSearchId && unifiedQuery.isNotBlank()
-                    suspend fun merge(reports:Map<String,SiteSearchResult>):List<BookLink> = withContext(Dispatchers.Default){
+                    suspend fun merge(reports:Map<String,SiteSearchResult>,authorFilter:String=referenceAuthor):List<BookLink> = withContext(Dispatchers.Default){
                         val job=kotlinx.coroutines.currentCoroutineContext()
                         val catalogue=openedCatalogueCard?.let{card->
                             val site=bookSiteName(card.url)
@@ -1838,8 +1839,8 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                         when {
                             narration!=null -> result.mapNotNull{narration.match(prefs,it)}
                             ranked!=null -> result.mapNotNull{rankedAudioResult(prefs,ranked,it)}
-                            referenceAuthor.isBlank() -> result
-                            else -> result.filter{it.author.isBlank()||SeriesAuthorityRules.author(it.author)==SeriesAuthorityRules.author(referenceAuthor)}
+                            authorFilter.isBlank() -> result
+                            else -> result.filter{it.author.isBlank()||SeriesAuthorityRules.author(it.author)==SeriesAuthorityRules.author(authorFilter)}
                         }
                     }
                     suspend fun presentCached(saved:Map<String,SiteSearchResult>){
@@ -1875,25 +1876,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                             if(saved.isNotEmpty() || openedCatalogueCard!=null)presentCached(saved.mapValues{AbGlobalBookResults.nativeResult(it.value,requestQuery)})
                         }
                         if(!active())return@AbSearchTaskEffect
-                        val reference = if (retry != null) OfficialCycleSearch.Reference(null, retry.author)
-                        else {
-                            publishSearch(message="Сначала сверяю книгу и цикл по Author.Today и Литрес…")
-                            OfficialCycleSearch.preflight(requestQuery,context)
-                        }
-                        val rankedSeries=if(ranked!=null&&narration==null)rankedCycle(prefs,ranked) else null
-                        val template=if(ranked==null&&narration==null)reference.template else null
-                        if(!active())return@AbSearchTaskEffect
-                        referenceAuthor=reference.author
-                        val target=rankedSeries ?: template?.let{
-                            val primary=it.sources.sortedWith(compareByDescending<OfficialSource>{source->source.complete&&source.error.isBlank()}
-                                .thenByDescending{source->source.books.mapNotNull{book->book.order}.distinct().size}
-                                .thenBy{source->source.provider!="Author.Today"}).first()
-                            BookCycle(primary.series,referenceUrl=primary.seriesUrl,referenceSite=primary.provider,seedAuthor=it.author)
-                        }
-                        if(target!=null)runCycle(target)
-                        else {
-                            if (retry == null && ranked == null && narration == null)
-                                searchRetry = AbSearchRetry(requestId, requestQuery, selectedSearchSource, referenceAuthor)
+                        suspend fun runSources(){
                             abRunUnifiedBookSearch(context,requestQuery,prefs,requestedSites,refreshCached=true,priorPreview=priorPreview,onCached={saved->presentCached(saved)}){site,report->
                                 if(active()){
                                     val limited=report.copy(books=report.books.take(AB_SEARCH_LIMIT))
@@ -1920,14 +1903,54 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                     }
                                 }
                             }
-                            unifiedMergeJob?.join()
-                            if(active()){
-                                if(ranked!=null&&activeSearchBooks().isEmpty()){
-                                    val local=libraryBooks.any{it.files.isNotEmpty()&&SeriesAuthorityRules.sameTitle(ranked.title,it.title,"")}
-                                    rankedAudioStatus(ranked,local,requestSources.isNotEmpty()&&requestSources.all{searchReports[it]?.error.isNullOrBlank()})?.let{publishSearch(message=it)}
+                        }
+                        kotlinx.coroutines.coroutineScope {
+                            // Ordinary searches can stream results while the two reference catalogues respond.
+                            val early=if(retry==null && ranked==null && narration==null)
+                                async { runSources() } else null
+                            val reference = if (retry != null) OfficialCycleSearch.Reference(null, retry.author)
+                            else {
+                                publishSearch(message="Ищу книги и сверяю цикл…")
+                                OfficialCycleSearch.preflight(requestQuery,context)
+                            }
+                            val rankedSeries=if(ranked!=null&&narration==null)rankedCycle(prefs,ranked) else null
+                            val template=if(ranked==null&&narration==null)reference.template else null
+                            if(!active())return@coroutineScope
+                            referenceAuthor=reference.author
+                            val target=rankedSeries ?: template?.let{
+                                val primary=it.sources.sortedWith(compareByDescending<OfficialSource>{source->source.complete&&source.error.isBlank()}
+                                    .thenByDescending{source->source.books.mapNotNull{book->book.order}.distinct().size}
+                                    .thenBy{source->source.provider!="Author.Today"}).first()
+                                BookCycle(primary.series,referenceUrl=primary.seriesUrl,referenceSite=primary.provider,seedAuthor=it.author)
+                            }
+                            if(target!=null){
+                                early?.cancelAndJoin()
+                                if(!active())return@coroutineScope
+                                unifiedMergeVersion++
+                                unifiedMergeJob?.cancel()
+                                unifiedMerging=false
+                                runCycle(target)
+                            }
+                            else {
+                                if (retry == null && ranked == null && narration == null)
+                                    searchRetry = AbSearchRetry(requestId, requestQuery, selectedSearchSource, referenceAuthor)
+                                if(early==null)runSources() else early.await()
+                                if(!active())return@coroutineScope
+                                unifiedMergeJob?.join()
+                                // A final author constraint may arrive after the last audio result.
+                                if(active() && early!=null && referenceAuthor.isNotBlank()){
+                                    val reports=searchReports
+                                    val filtered=merge(cachedReports+reports)
+                                    if(active())publishSearch(filtered,unifiedSearchStatus(reports,filtered.size,requestSources))
                                 }
-                                if(retry==null&&ranked==null&&narration==null&&!cycleBrowsing)
-                                    abExactCycleSeed(activeSearchBooks(),requestQuery)?.let{runCycle(it)}
+                                if(active()){
+                                    if(ranked!=null&&activeSearchBooks().isEmpty()){
+                                        val local=libraryBooks.any{it.files.isNotEmpty()&&SeriesAuthorityRules.sameTitle(ranked.title,it.title,"")}
+                                        rankedAudioStatus(ranked,local,requestSources.isNotEmpty()&&requestSources.all{searchReports[it]?.error.isNullOrBlank()})?.let{publishSearch(message=it)}
+                                    }
+                                    if(retry==null&&ranked==null&&narration==null&&!cycleBrowsing)
+                                        abExactCycleSeed(activeSearchBooks(),requestQuery)?.let{runCycle(it)}
+                                }
                             }
                         }
                         if(active())finishSearchMeasurement()

@@ -14,10 +14,11 @@ def run(*args):
 serial=run('adb','get-serialno').strip();assert serial.startswith('emulator-'),'Disposable emulator required'
 package='com.audiobookdownloader.preview';tools=Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0';baseline=Path(os.environ.get('PREVIEW_UPGRADE_BASELINE_DIR','upgrade-baseline'))
 old=baseline/'Audiobook-Preview.apk'
-arm=os.environ.get('PREVIEW_PACKAGE_ABI')=='arm64-v8a'
+compact=os.environ.get('PREVIEW_PACKAGE_ABI')=='arm64-v8a'
+arm=compact or os.environ.get('PREVIEW_FORCE_ARM64')=='1'
 if arm: assert 'arm64-v8a' in run('adb','shell','getprop','ro.product.cpu.abilist').split()[0].split(',')
-manifest=json.loads(Path('dist','preview-arm64-v8a-update.json' if arm else 'preview-update.json').read_text())
-new=Path('dist','Audiobook-Preview-arm64-v8a.apk' if arm else 'Audiobook-Preview.apk')
+manifest=json.loads(Path('dist','preview-arm64-v8a-update.json' if compact else 'preview-update.json').read_text())
+new=Path('dist','Audiobook-Preview-arm64-v8a.apk' if compact else 'Audiobook-Preview.apk')
 assert new.name==manifest['apk'] and hashlib.sha256(new.read_bytes()).hexdigest()==manifest['sha256']
 tests=Path('upgradeProbe/build/outputs/apk/debug/upgradeProbe-debug.apk')
 out=Path(os.environ.get('PREVIEW_UPGRADE_EVIDENCE_DIR','startup-evidence'))

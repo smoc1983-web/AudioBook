@@ -64,6 +64,18 @@ def main():
     assert len(groups) == 6 and all(groups)
     counts = {}
     failures = []
+    # Two distinct instrumentation processes with no data clear between them.
+    suite = ROOT + "LibraryRootsTest"
+    method = "realReadOnlyPersistentGrantSurvivesReconnectAndRevocationDoesNotClearTheOtherRoot"
+    for phase in ("seed", "verify"):
+        adb("shell", "am", "force-stop", PKG)
+        output = adb("shell", "am", "instrument", "-w", "-r", "-e", "roots_phase", phase,
+                     "-e", "class", suite + "#" + method, PKG + ".test/androidx.test.runner.AndroidJUnitRunner")
+        if not passed(output, [suite]):
+            diagnostics(output)
+            raise RuntimeError("Storage verification failed in " + phase)
+        counts["folder-" + phase] = 1
+        print("Storage", phase, "passed", flush=True)
     for group in groups:
         suites = [ROOT + name for name in group.split(",")]
         # As with connectedAndroidTest, start each batch with fresh fixture data.
