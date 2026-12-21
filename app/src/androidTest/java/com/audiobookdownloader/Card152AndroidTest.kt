@@ -35,7 +35,7 @@ class Card152AndroidTest {
                     val ref=BookRef(title,if(index%2==0)page else "","")
                     val local=if(index<2)null else LibraryBook(title,context.cacheDir,emptyList())
                     AbCardHeader(ref,local,abTheme(2),BookDisplay(title),"Автор",ref.url,"Серия",21,
-                        true,false,true,{plays++},{})
+                        index<2,false,true,{plays++},{})
                 }
             }
         }
@@ -43,7 +43,8 @@ class Card152AndroidTest {
             compose.runOnIdle { index=n }
             compose.onNodeWithText("Поделиться карточкой").assertIsDisplayed().assertHasClickAction()
             compose.onNodeWithText("Слушать").assertIsDisplayed().performClick()
-            compose.onNodeWithText("Скачать").assertIsDisplayed()
+            if(n<2) compose.onNodeWithText("Скачать").assertIsDisplayed()
+            else compose.onNodeWithText("Скачать").assertDoesNotExist()
             val title="Путь строителя $n"
             val intent=cardIntent(title,"Автор",if(n%2==0)page else "")
             assertEquals(Intent.ACTION_SEND,intent.action)
@@ -51,6 +52,25 @@ class Card152AndroidTest {
             assertEquals("$title\nАвтор"+if(n%2==0)"\n$page" else "",intent.getStringExtra(Intent.EXTRA_TEXT))
         }
         compose.runOnIdle { assertEquals(4,plays) }
+    }
+
+    @Test fun recentEditionIgnoresOldTitleCoverAndKeepsLocalFiles() {
+        val prefs=context.getSharedPreferences("history_card_test",0)
+        val title="Книга"
+        val ref=BookRef(title,"https://m.knigavuhe.org/book/example/","cover")
+        val local=LibraryBook(title,context.cacheDir,listOf(File(context.cacheDir,"one.mp3")),editionId=ref.editionId)
+        try {
+            prefs.edit().clear().putString(bookUrlKey(title),ref.url)
+                .putString(bookCoverKey(title),"wrong").putString(coverSlot(ref.editionId),ref.cover).apply()
+            assertEquals(ref,recentBook(prefs,title,listOf(local)).ref)
+            addListeningHistory(prefs,title,ref.editionId,true)
+            prefs.edit().putString(coverSlot(ref.editionId),"").apply()
+            val online=recentBook(prefs,title,listOf(local))
+            assertNull(online.local)
+            assertEquals("",online.ref.cover)
+            addListeningHistory(prefs,title,ref.editionId,false)
+            assertEquals(local,recentBook(prefs,title,listOf(local)).local)
+        } finally { prefs.edit().clear().apply() }
     }
 
     @Test fun switchingEditionsKeepsOnlySelectedImage() {

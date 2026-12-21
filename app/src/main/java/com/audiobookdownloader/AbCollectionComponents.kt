@@ -143,7 +143,7 @@ internal fun abRemoveShelfBook(prefs:android.content.SharedPreferences,name:Stri
 internal fun AbCollectionBookCard(ref:BookRef,local:LibraryBook?,theme:AbTheme,
     onOpen:()->Unit,onMenu:()->Unit,progress:AbBookTimeRules.Result?=null) {
     Box(Modifier.width(152.dp)) {
-        AbPoster(ref,local,theme,progress,Modifier.fillMaxWidth(),onOpen)
+        AbPoster(ref,local,theme,progress,Modifier.fillMaxWidth(),onClick=onOpen)
         AbIconButton(AbIcon.MORE,"Действия: ${ref.title}",theme,
             Modifier.align(Alignment.TopEnd).padding(7.dp).abGlass(theme,16,opaque=true),onClick=onMenu)
     }

@@ -463,6 +463,13 @@ internal fun abExtraSourceJs():String {
         var schema=document.querySelectorAll('script[type="application/ld+json"]');
         function walk(o,d){if(!o||d>6)return;if(Array.isArray(o)){o.slice(0,100).forEach(function(x){walk(x,d+1);});return;}if(typeof o!=='object')return;if(/^(?:Book|Audiobook)${'$'}/.test(String(o['@type']||''))){if(o.name)name=o.name;if(o.author){var a=Array.isArray(o.author)?o.author[0]:o.author;if(typeof a==='string')info.author=a;else if(a.name)info.author=a.name;}if(!image&&o.image)image=address(typeof o.image==='string'?o.image:o.image.url);}if(o['@graph'])walk(o['@graph'],d+1);}
         for(var i=0;i<schema.length&&i<30;i++)try{walk(JSON.parse(schema[i].textContent),0);}catch(e){}
+        if(current&&current.id==='knigavuhe'){
+            var heading=document.querySelector('.book_title_wrap');
+            if(heading){
+                name=text(heading.querySelector('.book_title'))||name;
+                info.author=text(heading.querySelector('[itemprop="author"]'))||info.author;
+            }
+        }
         info.title=title(name||document.title,info.author);info.cover=current&&current.id==='audiokniga-life'?cover(scope)||validCover(image):image||cover(scope);info.error=unavailable();
         // Uknig places its Playerjs initializer outside .book-details. Inspect explicit player scripts too.
         var trial=/get_mp3_trial\/|ознакомительный фрагмент|фрагмент аудиокниги/i.test(scope.innerHTML||''),scripts=document.scripts||[];

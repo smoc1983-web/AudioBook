@@ -174,12 +174,12 @@ internal fun AbCover(title: String, local: LibraryBook?, remote: BookRef?, theme
 
 @Composable
 internal fun AbBookRow(ref: BookRef, local: LibraryBook?, subtitle: String, theme: AbTheme,
-    progress: AbBookTimeRules.Result?=null, playing: Boolean=false, coverWarning:String="", onClick: ()->Unit, onMenu: ()->Unit) {
+    progress: AbBookTimeRules.Result?=null, playing: Boolean=false, coverWarning:String="", strictEdition:Boolean=false, onClick: ()->Unit, onMenu: ()->Unit) {
     val display=abBookDisplay(ref,local)
     Row(Modifier.fillMaxWidth().abGlass(theme,18,raised=true)
         .clickable(onClick=onClick).padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
         Box {
-            AbCover(ref.title,local,ref,theme,Modifier.width(66.dp).height(94.dp))
+            AbCover(ref.title,local,ref,theme,Modifier.width(66.dp).height(94.dp),strictEdition=strictEdition)
             if(coverWarning.isNotBlank())Text("ДЕМО?",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,
                 modifier=Modifier.align(Alignment.BottomCenter).background(Color(0xffa34b16),RoundedCornerShape(4.dp)).padding(horizontal=5.dp,vertical=3.dp))
         }
@@ -201,11 +201,11 @@ internal fun AbBookRow(ref: BookRef, local: LibraryBook?, subtitle: String, them
 
 @Composable
 internal fun AbPoster(ref: BookRef, local: LibraryBook?, theme: AbTheme, progress: AbBookTimeRules.Result?,
-    modifier: Modifier=Modifier, onClick: ()->Unit) {
+    modifier: Modifier=Modifier, strictEdition:Boolean=false, onClick: ()->Unit) {
     val display=abBookDisplay(ref,local)
     Column(modifier.abGlass(theme,15)
         .padding(7.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        AbCover(ref.title,local,ref,theme,Modifier.fillMaxWidth().aspectRatio(.70f))
+        AbCover(ref.title,local,ref,theme,Modifier.fillMaxWidth().aspectRatio(.70f),strictEdition=strictEdition)
         Text(display.title,color=theme.text,fontSize=12.sp,fontWeight=FontWeight.Medium,
             maxLines=2,modifier=Modifier.fillMaxWidth().heightIn(min=44.dp)
                 .semantics{contentDescription="Слушать: ${display.title}";role=androidx.compose.ui.semantics.Role.Button}

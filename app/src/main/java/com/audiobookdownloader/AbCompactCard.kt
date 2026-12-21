@@ -55,7 +55,11 @@ internal fun AbCompactCard(ref:BookRef, local:LibraryBook?, data:AbScreenData, b
         if(local!=null) StableProgress.localTracks(prefs,local.title,local.files,local.editionId,local.bookId) else network
     }
     val resume=remember(tracks,data.version) { if(tracks.isEmpty())null else StableProgress.resume(prefs,ref.title,tracks) }
-    val canDownload=(eligible || online!=null) && edition?.preview!=true &&
+    val savedEdition=local ?: ref.editionId.takeIf { it.isNotBlank() }?.let { abFindLocal(books,ref.title,it) }
+    val complete=remember(savedEdition,data.version) {
+        abDeviceStatus(prefs,savedEdition).state==AbDeviceState.COMPLETE
+    }
+    val canDownload=!complete && (eligible || online!=null) && edition?.preview!=true &&
         (edition==null || edition.tracks.any { !EditionDownloadRules.isSegmented(it.src) && !isTrackDownloaded(it,ref.title,data.downloadedIndex) })
     val metadata=remember(ref,data.version){ abStoredCatalog(prefs,ref.title) }
     val series=display.seriesLabel.ifBlank { metadata.cycles.firstOrNull()?.title.orEmpty() }
@@ -98,7 +102,7 @@ internal fun AbCompactCard(ref:BookRef, local:LibraryBook?, data:AbScreenData, b
         AbButton("Обновить описание",theme){attempt++}
     } else {
         tracks.take(limit).forEachIndexed { index,track ->
-            if(online!=null) AbOnlineChapter(data,actions,theme,index,online.tracks[index])
+            if(online!=null) AbOnlineChapter(data,actions,theme,index,online.tracks[index],complete)
             else Row(Modifier.fillMaxWidth().clickable {
                 dismiss()
                 actions.playCardChapter(ref,local,tracks,index)

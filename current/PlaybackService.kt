@@ -603,7 +603,7 @@ class PlaybackService : Service() {
             bookTitle = request.getString("book").ifBlank { "Аудиокнига" }
             sourceType = if (request.optString("source") == "online") "online" else "local"
             persistPlaylist()
-            addListeningHistory(playbackPrefs, bookTitle)
+            addListeningHistory(playbackPrefs, bookTitle, playlist[index].editionId, sourceType=="online")
             startTrack(index, request.optInt("position", 0))
         } catch (error: Exception) {
             failPlayback("Не удалось запустить главу: ${error.message ?: "ошибка плеера"}")
@@ -1066,7 +1066,7 @@ class PlaybackService : Service() {
                 val index=resume.index
                 val position=resume.position
                 persistPlaylist()
-                addListeningHistory(playbackPrefs, bookTitle)
+                addListeningHistory(playbackPrefs, bookTitle, playlist[index].editionId, sourceType=="online")
                 startTrack(index, position, autoPlay = playWhenReady)
             }
         }

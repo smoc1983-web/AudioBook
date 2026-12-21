@@ -18,8 +18,14 @@ internal fun publicBookCard(title: String, address: String): String? {
     val host = uri.host ?: return null
     if (uri.scheme != "https" || uri.rawAuthority != host || uri.rawQuery != null ||
         uri.rawFragment != null) return null
-    val route = bookRoutes[host.removePrefix("www.")] ?: return null
-    if (!route.matches(uri.rawPath)) return null
+    val route = bookRoutes[host.removePrefix("www.")]
+    if (route != null) {
+        if (!route.matches(uri.rawPath)) return null
+    } else {
+        // The catalogue registry also accepts broad slugs. Exclude encoded paths and media extensions.
+        if (!Regex("/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:[.]html)?/?").matches(uri.rawPath) ||
+            !AbExtraSources.book(address)) return null
+    }
     return title.trim() + "\n" + address
 }
 
@@ -30,7 +36,8 @@ internal fun bookCardText(title:String, author:String, page:String):String {
     }
     val name=safe(title) ?: "Аудиокнига"
     val link=publicBookCard(title,page)?.substringAfterLast('\n')
-    return listOfNotNull(name,safe(author),link).joinToString("\n")
+    val source=link ?: AbExtraSources.name(page).takeIf { it.isNotBlank() }?.let { "Источник: $it" }
+    return listOfNotNull(name,safe(author),source).joinToString("\n")
 }
 
 internal fun editionCover(selected:String, discovered:String)=selected.ifBlank { discovered }

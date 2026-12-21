@@ -75,7 +75,7 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
             catch(_:Exception){null}
         }
     }
-    val history=remember(prefs,data.version) {getListeningHistory(prefs).map {bookRefFor(prefs,it)}}
+    val history=remember(prefs,data.version,books) {getListeningHistory(prefs).map {recentBook(prefs,it,books)}}
     var queryHistory by remember(prefs,data.searchScreenId){mutableStateOf(AbQueryHistory.read(prefs))}
     var historyOpen by remember(data.searchScreenId){mutableStateOf(false)}
     var showSources by remember {mutableStateOf(false)}
@@ -398,16 +398,15 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
             }
             if(history.isNotEmpty()) item {
                 AbHeading("Продолжить слушать",theme,"Все",{actions.navigate(AppPage.LIBRARY)})
-                val ref=history.first()
-                val local=abFindLocal(books,ref.title)
+                val (ref,local)=history.first()
                 AbBookRow(ref,local,"С сохранённого места",theme,progress=local?.let{AbBookProgress.library(prefs,it,data.playback,durationCache)},
-                    playing=true,onClick={actions.openRef(ref)},onMenu={onMenu(ref)})
+                    playing=true,strictEdition=local==null,onClick={actions.openRef(ref)},onMenu={onMenu(ref)})
             }
             if(history.size>1) item {
                 AbHeading("Недавно прослушанные",theme)
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    items(history.drop(1),key={it.title}) { ref -> AbPoster(ref,abFindLocal(books,ref.title),theme,null,
-                        Modifier.width(115.dp)) {actions.openRef(ref)} }
+                    items(history.drop(1),key={it.ref.title}) { (ref,local) -> AbPoster(ref,local,theme,null,
+                        Modifier.width(115.dp),strictEdition=local==null) {actions.openRef(ref)} }
                 }
             }
             item(key="book-rankings") { AbBookRankings(rankings,theme,foreground,actions.searchRanked) }

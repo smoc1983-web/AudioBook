@@ -184,10 +184,10 @@ internal fun AbOnlineBookDetails(data: AbScreenData,actions: AbActions,books: Li
 }
 
 @Composable
-internal fun AbOnlineChapter(data: AbScreenData,actions: AbActions,theme: AbTheme,index: Int,track: AudioTrack) {
+internal fun AbOnlineChapter(data: AbScreenData,actions: AbActions,theme: AbTheme,index: Int,track: AudioTrack,complete:Boolean=false) {
     val title=cleanBookTitle(data.pageTitle)
 
-            val state=data.trackStates[track.title] ?: TrackState.READY
+            val state=if(complete) TrackState.DOWNLOADED else data.trackStates[track.title] ?: TrackState.READY
             Row(Modifier.fillMaxWidth().abGlass(theme,13)
                 .clickable{actions.playOnline(index)}.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("${index+1}",color=theme.muted,fontSize=12.sp,modifier=Modifier.width(25.dp))

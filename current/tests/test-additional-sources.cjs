@@ -64,3 +64,12 @@ test('Modern English human-verification page is access restriction, not failed s
 });
 
 console.log(`PASS: ${passed} additional-source fixtures (recorded HTML and parser behaviour; no live audio playback assertion)`);
+test('Mobile book metadata takes precedence over site heading',()=>{
+ const html='<h1>Аудиокниги слушать онлайн</h1><div itemscope itemtype="http://schema.org/Book">'+
+ '<div class="book_title_wrap"><div class="book_title" itemprop="name">Невский проспект</div>'+
+ '<span itemprop="author"><a href="/author/nikolajj-gogol/">Николай Гоголь</a></span></div></div>';
+ const doc=makeDocument(html,'https://m.knigavuhe.org/book/nevskijj-prospekt-4/');
+ const detail=JSON.parse(doc.evaluate(`JSON.stringify((${extra}).detail())`));
+ assert.equal(detail.title,'Невский проспект');
+ assert.equal(detail.author,'Николай Гоголь');
+});
