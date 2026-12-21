@@ -23,6 +23,24 @@ def passed(output, suites):
             and re.search(rf"OK \({done} tests?\)", output) is not None)
 
 
+def diagnostics(output):
+    # Only class names, methods and source positions from the synthetic emulator.
+    # No exception messages, user strings, file paths or URLs.
+    for block in re.split(r"(?m)^INSTRUMENTATION_STATUS: stack=", output):
+        causes = re.findall(r"(?m)(?:^|Caused by: |: )([a-zA-Z_$][\w$.]*(?:Exception|Error))\b", block)
+        if not causes:
+            continue
+        tests = re.findall(r"(?m)^INSTRUMENTATION_STATUS: test=(\w+)",block)
+        frames = re.findall(r"\bat ([\w.$<>]+\([\w.$:-]+\))",block)
+        project = [f for f in frames if f.startswith(("com.audiobookdownloader.", "androidx.startup.", "androidx.work."))]
+        print("CI failure", tests[:1], causes[:8], (project[:6]+frames[:3]+frames[-3:]),flush=True)
+        for cause in re.split("Caused by: ",block)[1:6]:
+            print("Cause frames", re.findall(r"\bat ([\w.$<>]+\([\w.$:-]+\))",cause)[:5], flush=True)
+        for cls in re.findall(r'(?:class "|descriptor: L|ClassNotFoundException: )([a-zA-Z0-9_.$/]+)',block):
+            if cls.startswith(("androidx.", "androidx/", "com.audiobookdownloader.", "com/audiobookdownloader/")):
+                print("Missing class", cls, flush=True)
+
+
 def main():
     assert os.environ["CI"] == "true" and adb("get-serialno").startswith("emulator-")
     assert int(adb("shell", "getprop", "ro.build.version.sdk")) >= 37
@@ -31,8 +49,15 @@ def main():
     installed = adb("shell", "pm", "path", PKG).removeprefix("package:")
     assert installed.startswith("/data/app/") and "\n" not in installed
     assert adb("shell", "sha256sum", installed).split()[0] == expected
+    # Finish the upgrade probe before registering the second instrumentation
+    # package against the same target. Keep the upgraded app and its data.
+    assert "Success" in adb("uninstall", PKG + ".upgradeprobe")
+    launched = adb("shell", "am", "start", "-S", "-W", "-n", PKG + "/" + ROOT + "MainActivity")
+    assert "Status: ok" in launched
+    assert adb("shell", "pidof", PKG)
+    print("Signed app launched after upgrade", flush=True)
     runner, = Path("app/build/outputs/apk/androidTest/release").glob("*.apk")
-    assert "Success" in adb("install", "-t", str(runner))
+    assert "Success" in adb("install", "-r", "-t", str(runner))
     groups = Path("scripts/primary-suites.txt").read_text().splitlines()
     assert len(groups) == 6 and all(groups)
     counts = {}
@@ -41,10 +66,12 @@ def main():
         suites = [ROOT + name for name in group.split(",")]
         # As with connectedAndroidTest, start each batch with fresh fixture data.
         assert adb("shell", "pm", "clear", PKG) == "Success"
+        adb("logcat", "-c")
         output = adb("shell", "am", "instrument", "-w", "-r", "-e", "class", ",".join(suites),
                      PKG + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=900)
         if not passed(output, suites):
-            # Report only test identifiers and exception types, never a UI dump.
+            diagnostics(output)
+            diagnostics(adb("logcat", "-b", "crash", "-d", "-v", "raw"))
             print("Failed batch", group, re.findall(r"(?m)^(?:[\w$.]+(?:Exception|Error)|INSTRUMENTATION_STATUS: test=\w+)",output)[-6:])
             failures.append(group)
             continue
