@@ -87,7 +87,13 @@ internal fun abEditionProblem(open:AbBookOpen, page:String, title:String, author
         author.isNotBlank()&&narrator.isNotBlank()&&book.cycles.isEmpty()&&
         book.title.substringBeforeLast(' ')=="$author – $work $narrator"&&
         book.title.substringAfterLast(' ').toUIntOrNull()!=null
-    if(!legacyCaption&&!abOpenedBookMatches(book,work,author))
+    // Search headings may include an author that the same site's home card omits.
+    val heading=if(!moved&&author.isNotBlank()&&book.author.isBlank()&&
+        listOf(" – "," — "," - ").any{book.title.startsWith(author+it,ignoreCase=true)})
+        book.copy(title=book.title.substring(author.length+3),author=author)
+    else book
+    if(!legacyCaption&&!abOpenedBookMatches(book,work,author)&&
+        (heading===book||!abOpenedBookMatches(heading,work,author)))
         return "Название, том или автор на странице не совпадают с карточкой. Обновите результаты или выберите другое издание."
     val expected=SearchEditionIdentity.voiceKey(book.title,book.narrator)
     val actual=SearchEditionIdentity.voiceKey(work,narrator)

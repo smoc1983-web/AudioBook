@@ -40,4 +40,14 @@ class ShelfEditionTest {
         assertNotNull(abEditionProblem(request,link,"Роман 2","Автор","Другой"))
         assertNotNull(abEditionProblem(request,link+"-3","Роман 2","Автор","Чтец"))
     }
+
+    @Test fun searchAuthorPrefixNeedsIndependentConfirmation(){
+        for(dash in listOf(" – "," — "," - ")){
+            val selected=AbBookOpen(BookLink("Бирс Амброз"+dash+"Чикамога 2",url),url)
+            assertNull(abEditionProblem(selected,url,"Чикамога 2","Бирс Амброз"))
+            assertNotNull(abEditionProblem(selected,url,"Чикамога 2","Другой автор"))
+            assertNotNull(abEditionProblem(selected,url,"Чикамога 2",""))
+            assertNotNull(abEditionProblem(selected,url,"Чикамога 3","Бирс Амброз"))
+        }
+    }
 }
