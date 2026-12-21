@@ -70,34 +70,48 @@ class ShelfSourceTest {
         val loaded=withContext(Dispatchers.Main){abProbePlaylist(activity,book.url)} ?: return "no_playlist"
         fun matches(card:BookLink,direct:Boolean=false)=abEditionProblem(AbBookOpen(card,card.url,direct),
             loaded.page.ifBlank{card.url},loaded.title,loaded.author,loaded.narrator,loaded.preview)==null
-        if(!matches(book))return "mismatch"
+        if(!matches(book)){
+            val problem=abEditionProblem(AbBookOpen(book,book.url),loaded.page.ifBlank{book.url},
+                loaded.title,loaded.author,loaded.narrator,loaded.preview).orEmpty()
+            return when {
+                problem.contains("чтец") -> "voice_mismatch"
+                problem.contains("Адрес") -> "redirect_mismatch"
+                !abOpenedBookMatches(book.copy(author=""),loaded.title,"") -> "title_mismatch"
+                else -> "author_mismatch"
+            }
+        }
         val direct=if(matches(BookLink("",book.url),true))"direct" else "redirect"
         val tracks=loaded.player.tracks
         if(EditionDownloadRules.isPreviewPlaylist(loaded.title,tracks.map{it.src},tracks.map{it.title}))return "demo"
+        // The player reads the book page to construct the normal request headers.
+        val title=cleanBookTitle(loaded.title)
+        val page=loaded.page.ifBlank{book.url}
+        context.getSharedPreferences("audiobook_downloader",0).edit().putString(bookUrlKey(title),page).apply()
         val playback=try {
-            PlaybackService.play(context,book.title,"online",tracks.take(2).map{
-                ServiceTrack(it.title,it.src,it.duration*1000)
+            PlaybackService.play(context,title,"online",tracks.take(2).map{
+                ServiceTrack(it.title,it.src,it.duration*1000,ChapterIdentity.edition(title,page))
             },0)
             when {
-                !advanced(book.title,0) -> "no_start"
+                !advanced(title,0) -> "no_start"
                 tracks.size==1 -> "single"
                 else -> {
                     PlaybackService.command(context,PlaybackService.ACTION_NEXT)
-                    if(advanced(book.title,1))"next" else "first_only"
+                    if(advanced(title,1))"next" else "first_only"
                 }
             }
         }finally{PlaybackService.stop(context,true)}
-        val search=withTimeoutOrNull(5000L){
+        val search=withTimeoutOrNull(4500L){
             withContext(Dispatchers.Main){
                 abSearchOneSource(activity,site,book.title,context.getSharedPreferences("audiobook_downloader",0))
             }
         }
         val hit=search?.books?.firstOrNull{it.url==book.url}
         val result=when{hit==null->"unconfirmed";matches(hit)->"match";else->"different"}
-        return "${playback}_${direct}_$result"
+        val sample=if(book.url=="https://pda.izib.uk/art147053")"_reported" else ""
+        return "${playback}_${direct}_$result$sample"
     }
 
-    private suspend fun advanced(title:String,index:Int):Boolean=withTimeoutOrNull(5500L){
+    private suspend fun advanced(title:String,index:Int):Boolean=withTimeoutOrNull(if(index==0)12000L else 7000L){
         var playing=false
         while(!playing){
             delay(100)

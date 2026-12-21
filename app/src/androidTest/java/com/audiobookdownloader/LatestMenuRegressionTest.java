@@ -51,8 +51,12 @@ public class LatestMenuRegressionTest {
    find(By.text("Перенос и копия коллекций"));
    d.swipe(d.getDisplayWidth()/2,d.getDisplayHeight()*3/4,d.getDisplayWidth()/2,d.getDisplayHeight()/3,20);
    assertFalse("Duplicate updates shortcut",d.hasObject(By.textStartsWith("Обновления ·")));
-   for(int i=0;i<5&&!d.hasObject(By.text("Обновления"));i++)
+   for(int i=0;i<5&&!d.hasObject(By.text("Обновления"));i++){
     d.swipe(d.getDisplayWidth()/2,d.getDisplayHeight()/3,d.getDisplayWidth()/2,d.getDisplayHeight()*3/4,20);
+    d.waitForIdle();
+   }
+   // The label can still be moving after the last swipe. Click the settled tile.
+   d.waitForIdle();
    find(By.text("Обновления")).click();
    find(By.text("Установлена "+BuildConfig.VERSION_NAME));
    find(By.text("Проверить обновления")).click();

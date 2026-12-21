@@ -113,3 +113,14 @@ test('Blocked or demo pages preserve a specific reason independently of identity
  assert.equal(demo.preview,true);
  assert.match(run(analyzer,'<title>Access denied</title>',url).sourceError,/браузере/);
 });
+test('Mobile author list uses the first linked writer just as the shelf does',()=>{
+ const html='<div class="book_title_wrap"><div class="book_title">Сборник</div>'+
+  '<span itemprop="author"><a href="/author/a/">Первый</a>, <a href="/author/b/">Второй</a></span></div>';
+ assert.equal(run(analyzer,html,'https://m.knigavuhe.org/book/qa/').author,'Первый');
+});
+test('Life article ignores an empty layout heading and reads the author and narrator by role',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'fixtures/nova-sources/audiokniga.life-book.html'),'utf8');
+ const r=run(analyzer,html,'https://audiokniga.life/fantastika/postapokalipsis/4425-shagaja-v-vechnost.html');
+ assert.equal(r.title,'Шагая в вечность');assert.equal(r.author,'Константин Демченко');
+ assert.equal(r.narrator,'Александр Сидоров');assert.equal(r.player.playlist.length,18);
+});
