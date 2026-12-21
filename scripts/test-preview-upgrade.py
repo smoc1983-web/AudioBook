@@ -81,6 +81,7 @@ def instrument(method,argument,value,extra=()):
 instrument('seedInstalledUpgradeData','upgrade_fixture_dir',fixture_dir,
  ('-e','upgrade_marker',marker,'-e','upgrade_candidate_sha',hashlib.sha256(new.read_bytes()).hexdigest()))
 candidate_result=instrument('oldUpdaterAcceptsNewSignedApk','upgrade_apk','/data/user/0/'+package+'/cache/upgrade-candidate.apk')
+print(re.search(r'INSTALLER_CONFIRMATION_MS=[0-9]+',candidate_result)[0],flush=True)
 assert 'OLD_UPDATER_INSTALLER_CONFIRMATION_VERIFIED' in candidate_result,'Old installed updater did not show Android installation confirmation'
 assert 'Success' in run('adb','install','-r',*abi_args,str(new))
 check_abi()

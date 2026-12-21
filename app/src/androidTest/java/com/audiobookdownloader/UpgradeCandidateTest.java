@@ -87,8 +87,21 @@ public class UpgradeCandidateTest {
       launch.invoke(a);
      }catch(Exception error){throw new AssertionError(error);}
     });
-    assertNotNull("Old updater must open Android installer",device.wait(Until.findObject(By.pkg(Pattern.compile("com\\.(?:google\\.android|android)\\.(?:packageinstaller|permissioncontroller)"))),15000));
-    assertNotNull("Real newer candidate must reach Update confirmation",device.wait(Until.findObject(By.text(Pattern.compile("(?i)update|install"))),5000));
+    // The staging screen belongs to PackageInstaller before it has parsed the archive.
+    Pattern installer=Pattern.compile("com\\.(?:google\\.android|android)\\.(?:packageinstaller|permissioncontroller)");
+    long started=SystemClock.elapsedRealtime();
+    assertNotNull("Old updater must open Android installer",device.wait(Until.findObject(By.pkg(installer)),30000));
+    UiObject2 confirmation=device.wait(Until.findObject(By.pkg(installer).text(Pattern.compile("(?i)update|install"))),60000);
+    if(confirmation==null){
+     // Only known states of the disposable emulator, never dump arbitrary screen text.
+     boolean settings=device.hasObject(By.pkg(installer).text(Pattern.compile("(?i)settings")));
+     boolean rejected=device.hasObject(By.pkg(installer).text(Pattern.compile("(?is).*(invalid|not installed|not compatible|problem parsing).*")));
+     boolean staging=device.hasObject(By.pkg(installer).text(Pattern.compile("(?is).*staging.*")));
+     fail("Real newer candidate must reach Update confirmation. Window="+device.getCurrentPackageName()+
+          " settings="+settings+" rejected="+rejected+" staging="+staging);
+    }
+    Bundle timing=new Bundle();timing.putString("stream","INSTALLER_CONFIRMATION_MS="+(SystemClock.elapsedRealtime()-started)+"\n");
+    InstrumentationRegistry.getInstrumentation().sendStatus(2,timing);
     Bundle phase=new Bundle();phase.putString("stream","OLD_UPDATER_INSTALLER_CONFIRMATION_VERIFIED\n");InstrumentationRegistry.getInstrumentation().sendStatus(2,phase);device.pressBack();
     assertTrue(device.wait(Until.hasObject(By.pkg(c.getPackageName())),5000));
    }finally{target.delete();}
