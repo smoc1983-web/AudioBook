@@ -136,10 +136,10 @@ class TorrentEngineTest {
             val library = SharedAudioStore.library(context).single { it.editionId == imported.book.edition }
             published = library.folder
             val exportRoot = File(context.cacheDir,"deletion-documents").apply { mkdirs() }
-            val tree = android.provider.DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+            val tree = android.provider.DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
             val exported = File(exportRoot,SharedAudioRules.label(library.title))
             try {
-                assertTrue(TorrentFileExport.copy(context,imported.book.edition,tree).isNotBlank())
+                assertTrue(TorrentFileExport.copy(withTestDocuments(context),imported.book.edition,tree).isNotBlank())
                 assertArrayEquals(wave,exported.listFiles()!!.single().readBytes())
                 assertTrue(library.files.single().isFile)
             } finally { exported.deleteRecursively() }

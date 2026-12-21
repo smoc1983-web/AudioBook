@@ -49,9 +49,10 @@ class BookDeletionTest {
         assertEquals("keep",foreign.readText())
     }
     @Test fun documentDeletionChecksSidecarsAndRetriesWithoutTouchingUnknownFiles() {
+        val context = withTestDocuments(this.context)
         val root=File(context.cacheDir,"deletion-documents").apply{mkdirs()}
         val folder=File(root,"SAF book").apply{mkdirs()}
-        val tree=android.provider.DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+        val tree=android.provider.DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
         val doc=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,"root/SAF book")
         val virtual=File(context.filesDir,"library-links/fixture/SAF book")
         val chapter=LibraryAudioFile(File(virtual,"01.mp3").path,
@@ -74,9 +75,10 @@ class BookDeletionTest {
         }finally {DeletionFixtureProvider.deniedName="";root.deleteRecursively()}
     }
     @Test fun reenumeratesDocumentsBeforeClaimingSuccess() {
+        val context = withTestDocuments(this.context)
         val root=File(context.cacheDir,"deletion-documents").apply{mkdirs()}
         val folder=File(root,"Late book").apply{mkdirs()}
-        val tree=android.provider.DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+        val tree=android.provider.DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
         val doc=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,"root/Late book")
         val virtual=File(context.filesDir,"library-links/fixture/Late book")
         val book=LibraryBook("Late book",virtual,emptyList(),doc.toString())
@@ -111,10 +113,11 @@ class BookDeletionTest {
     }
 
     @Test fun staleDocumentUriCannotDeleteAFileInAnotherBook()=fixture {root ->
+        val context = withTestDocuments(this.context)
         val selected=File(root,"Selected").apply{mkdirs()}
         val documents=File(context.cacheDir,"deletion-documents").apply{mkdirs()}
         val foreign=File(documents,"foreign.mp3").apply{writeText("keep")}
-        val tree=android.provider.DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+        val tree=android.provider.DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
         val uri=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,"root/foreign.mp3")
         try {
             val stale=LibraryAudioFile(File(selected,"01.mp3").path,uri.toString())

@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application>
+    <!-- DocumentsContract discovers the authority in the instrumentation APK.
+         File operations use an in-process provider bound to the fixture directory. -->
+    <provider android:name="com.audiobookdownloader.DeletionFixtureProvider" android:authorities="${applicationId}.deletion-fixture"
+        android:exported="true" android:permission="android.permission.MANAGE_DOCUMENTS" android:grantUriPermissions="true">
+        <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+    </provider>
     <provider android:name="com.audiobookdownloader.LibraryRootsGrantProvider" android:authorities="${applicationId}.library_roots" android:exported="true" android:permission="android.permission.MANAGE_DOCUMENTS" android:grantUriPermissions="true" />
     <!-- Test APK is a separate UID: exercise real temporary content URI grants. -->
     <provider android:name="com.audiobookdownloader.SharedAudioFixtureProvider" android:authorities="${applicationId}.shared_audio" android:exported="false" android:grantUriPermissions="true" />

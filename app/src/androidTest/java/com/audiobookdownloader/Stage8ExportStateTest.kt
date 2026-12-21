@@ -31,7 +31,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class Stage8ExportStateTest {
     @get:Rule val compose=createComposeRule()
-    private val app=ApplicationProvider.getApplicationContext<Context>()
+    private val app=withTestDocuments(ApplicationProvider.getApplicationContext<Context>())
     private class Device(base:Context):ContextWrapper(base) {
         private val id=UUID.randomUUID().toString()
         val root=File(base.cacheDir,"export-state-$id").apply{mkdirs()}
@@ -50,7 +50,7 @@ class Stage8ExportStateTest {
         val c=Device(app);val registry=Registry()
         val owner=object:ActivityResultRegistryOwner{override val activityResultRegistry=registry}
         val name="export-state-"+UUID.randomUUID()+".zip"
-        val tree=Docs.buildTreeDocumentUri(app.packageName+".deletion-fixture","root")
+        val tree=Docs.buildTreeDocumentUri(fixtureAuthority(app),"root")
         val root=Docs.buildDocumentUriUsingTree(tree,Docs.getTreeDocumentId(tree))
         val target=requireNotNull(Docs.createDocument(app.contentResolver,root,"application/zip",name))
         val targetFile=File(app.cacheDir,"deletion-documents/$name")

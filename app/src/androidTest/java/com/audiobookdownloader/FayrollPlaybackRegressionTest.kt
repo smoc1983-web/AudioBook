@@ -50,7 +50,7 @@ class FayrollPlaybackRegressionTest {
         try{
             // Keep a real foreground activity for Android's service rules, but do not
             // start unrelated Internet/WebView work during this local playback test.
-            ActivityScenario.launch(PlaybackFixtureActivity::class.java).use{
+            ActivityScenario.launch(androidx.activity.ComponentActivity::class.java).use{
                 try{
                     for((i,name) in names.withIndex()){
                         val number=when(i){in 0..9->i+1;in 10..12->11;in 13..16->12;else->13}

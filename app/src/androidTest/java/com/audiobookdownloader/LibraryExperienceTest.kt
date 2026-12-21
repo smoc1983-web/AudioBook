@@ -60,13 +60,14 @@ class LibraryExperienceTest {
         assertTrue(LibraryBackup.safeEntry("audio/Отель/01.mp3"))
     }
     @Test fun audioRestoreUsesRealDocumentsProviderAndNeverOverwritesExistingChapters() {
+        val context = withTestDocuments(this.context)
         val old=prefs.all;val name="restore-"+UUID.randomUUID();val chapter=byteArrayOf(4,8,15,16,23,42)
         val source=temp(".audio").apply{mkdirs()}
         val book=LibraryBook(name,source,listOf(File(source,"01.mp3").apply{writeBytes(chapter)}))
-        val archive=temp(".zip");val tree=DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+        val archive=temp(".zip");val tree=DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
         val target=File(context.cacheDir,"deletion-documents/$name")
         try {
-            LibraryBackup.export(context,Uri.fromFile(archive),listOf(book),true){}
+            LibraryBackup.export(this.context,Uri.fromFile(archive),listOf(book),true){}
             val preview=LibraryBackup.inspect(context,Uri.fromFile(archive));assertEquals(1,preview.chapters)
             LibraryBackup.restore(context,Uri.fromFile(archive),tree,preview){}
             assertArrayEquals(chapter,File(target,"01.mp3").readBytes())
@@ -100,8 +101,9 @@ class LibraryExperienceTest {
         assertEquals(before,AbPersistentDownloads.entries(context))
     }
     @Test fun missingAudioDoesNotReplaceSettings() {
+        val context = withTestDocuments(this.context)
         val before=prefs.all;val doc=LibraryBackup.manifest(context,emptyList(),false).put("chapters",1).put("audioBytes",6).put("files",org.json.JSONArray().put(JSONObject().put("name","audio/missing/01.mp3").put("size",6)))
-        val archive=zip(doc);val tree=DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+        val archive=zip(doc);val tree=DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
         try {
             val preview=LibraryBackup.inspect(context,Uri.fromFile(archive))
             try{LibraryBackup.restore(context,Uri.fromFile(archive),tree,preview){};fail("Incomplete backup accepted")}catch(_:IllegalArgumentException){}
@@ -175,11 +177,12 @@ class LibraryExperienceTest {
         }
     }
     @Test fun truncatedChapterCannotBeRestoredAsACompleteBackup() {
+        val context = withTestDocuments(this.context)
         val before=prefs.all;val name="short-"+UUID.randomUUID()
         val path="audio/$name/01.mp3"
         val doc=LibraryBackup.manifest(context,emptyList(),false).put("chapters",1).put("audioBytes",100)
             .put("files",org.json.JSONArray().put(JSONObject().put("name",path).put("size",100)))
-        val archive=zip(doc,path,byteArrayOf(1,2,3));val tree=DocumentsContract.buildTreeDocumentUri(context.packageName+".deletion-fixture","root")
+        val archive=zip(doc,path,byteArrayOf(1,2,3));val tree=DocumentsContract.buildTreeDocumentUri(fixtureAuthority(context),"root")
         val folder=File(context.cacheDir,"deletion-documents/$name")
         try{
             val preview=LibraryBackup.inspect(context,Uri.fromFile(archive))

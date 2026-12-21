@@ -110,6 +110,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
+          # API 37 permits local fixture HTTP without relaxing production network policy.
+          system-image-api-level: '37.0'
           target: aosp_atd
           arch: x86_64
           profile: pixel_6

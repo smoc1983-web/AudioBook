@@ -12,6 +12,8 @@ android {
     if (providers.gradleProperty("verifyPrimaryRelease").orNull == "true") {
         require(!testChannel)
         testBuildType = "release"
+        // Compile the file-system fixture into instrumentation only, never the app.
+        sourceSets["androidTest"].java.srcDir("src/debug/java/com/audiobookdownloader/fixtures")
     }
     namespace="com.audiobookdownloader"
     compileSdk=36

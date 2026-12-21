@@ -17,7 +17,7 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class Stage8ProgressFolderTest {
-    private val app=ApplicationProvider.getApplicationContext<Context>()
+    private val app=withTestDocuments(ApplicationProvider.getApplicationContext<Context>())
     private class Device(base:Context):ContextWrapper(base) {
         private val id=UUID.randomUUID().toString()
         val root=File(base.cacheDir,"progress-device-$id").apply{mkdirs()}
@@ -32,7 +32,7 @@ class Stage8ProgressFolderTest {
     private fun save(c:Context,at:Int,title:String="01")=StableProgress.save(prefs(c),"Book",listOf(track(title)),0,at)
     private suspend fun devices(block:suspend(Device,Device,Uri)->Unit) {
         val a=Device(app);val b=Device(app);val name="progress-folder-"+UUID.randomUUID()
-        val outer=Docs.buildTreeDocumentUri(app.packageName+".deletion-fixture","root")
+        val outer=Docs.buildTreeDocumentUri(fixtureAuthority(app),"root")
         val parent=Docs.buildDocumentUriUsingTree(outer,Docs.getTreeDocumentId(outer))
         val folder=requireNotNull(Docs.createDocument(app.contentResolver,parent,Docs.Document.MIME_TYPE_DIR,name))
         val tree=Docs.buildTreeDocumentUri(outer.authority,Docs.getDocumentId(folder))
