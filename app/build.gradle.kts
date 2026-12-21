@@ -107,13 +107,19 @@ tasks.register("auditRuntimeDependencies") {
     }
 }
 
-// AGP 8.10.1 runs L8 separately for the release and its instrumentation.
-// The runner's reduced j$ classes can shadow methods needed by Room at startup.
-// Only the disposable test module needs the full Java compatibility library.
+// AGP 8.10.1 traces the release and instrumentation separately. Android loads
+// the runner's j$ classes first. Include the app's DEX references when tracing
+// the runner, or its DesugarCollections shadows synchronizedMap used by Room.
 if (providers.gradleProperty("verifyPrimaryRelease").orNull == "true") {
-    tasks.withType<com.android.build.gradle.internal.tasks.L8DexDesugarLibTask>().configureEach {
-        if (name == "l8DexDesugarLibReleaseAndroidTest") {
-            keepRulesConfigurations.add("-keep class j\$.** { *; }")
+    val applicationTasks = tasks
+    gradle.projectsEvaluated {
+        val appRuntime = applicationTasks.named<com.android.build.gradle.internal.tasks.L8DexDesugarLibTask>(
+            "l8DexDesugarLibRelease"
+        )
+        applicationTasks.named<com.android.build.gradle.internal.tasks.L8DexDesugarLibTask>(
+            "l8DexDesugarLibReleaseAndroidTest"
+        ) {
+            dexFiles.from(appRuntime.map { it.dexFiles })
         }
     }
 }
