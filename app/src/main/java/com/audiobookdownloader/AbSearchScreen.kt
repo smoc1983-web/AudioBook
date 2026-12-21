@@ -334,7 +334,7 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
         if(data.onlineBook==null && data.bookOpening!=null && (data.bookPageLoading || data.bookPageError.isNotBlank()))
             item {AbPendingBookDetails(data,actions,books,theme)}
         data.onlineBook?.let { book ->
-            item { AbOnlineBookDetails(data,actions,books,prefs,theme,onMenu) }
+            item { AbOnlineBookDetails(data,actions,books,prefs,theme) }
 
         }
         if(resultBooks.isNotEmpty() || data.cycleBrowsing || data.genre.isNotBlank()) item {

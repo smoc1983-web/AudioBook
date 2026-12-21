@@ -217,7 +217,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     }
     menuBook?.let { ref ->
         AbBookMenu(ref,abFindLocal(sync.books.value,ref.title,ref.editionId),prefs,theme,actions,
-            version=data.version,index=data.downloadedIndex,downloads=data.downloads,data=data,books=sync.books.value,
+            version=data.version,data=data,books=sync.books.value,
             onShelf={menuBook=null;shelfBook=ref},dismiss={menuBook=null})
     }
     shelfBook?.let { ref -> AbShelfPicker(ref,prefs,theme,data.version) { shelfBook=null } }

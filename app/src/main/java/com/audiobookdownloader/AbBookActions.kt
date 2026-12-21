@@ -126,8 +126,7 @@ internal fun AbMenuEditionDownload(ref:BookRef,local:LibraryBook?,index:Download
 
 @Composable
 internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.SharedPreferences,
-    theme: AbTheme,actions: AbActions,version: Int,index:DownloadedChapterIndex,
-    downloads:List<AbDownloadItem>,data:AbScreenData,books:List<LibraryBook>,onShelf:()->Unit,dismiss:()->Unit) {
+    theme: AbTheme,actions: AbActions,version: Int,data:AbScreenData,books:List<LibraryBook>,online:PlayerData?=null,onShelf:()->Unit,dismiss:()->Unit) {
     val context=androidx.compose.ui.platform.LocalContext.current
     var editMetadata by remember(local?.bookId){mutableStateOf(false)}
     if(editMetadata&&local!=null) {BookMetadataEditor(local,prefs,theme){editMetadata=false};return}
@@ -139,7 +138,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
     val queue=remember(version) {loadQueue(prefs)}
     val queueTitle=local?.title ?: ref.title
     val canDelete=abCanDeleteBookFiles(local)
-    AbDialog(if(confirmDelete&&canDelete) "Удалить книгу?" else "Карточка книги",theme,{if(!deleting)dismiss()}) {
+    val content:@Composable ColumnScope.()->Unit = {
         val display=BookMetadata.ref(prefs,ref,local)
         if(confirmDelete&&canDelete) {
             Text("Будут удалены скачанные главы и служебные файлы этой книги. Коллекции, закладки и другие документы сохранятся. Отменить удаление нельзя.",color=theme.muted,fontSize=14.sp)
@@ -158,7 +157,12 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
             AbButton("Отмена",theme,enabled=!deleting) {confirmDelete=false;deleteMessage=""}
         } else {
-            AbCompactCard(ref,local,data,books,prefs,theme,actions,dismiss=dismiss) {
+            AbCompactCard(ref,local,data,books,prefs,theme,actions,online=online,dismiss=dismiss) {
+            if(online!=null) {
+                AbBookSize(ref.title,online.tracks,abFindLocal(books,ref.title,ref.editionId),ref.url,theme)
+                val catalog=abStoredCatalog(prefs,ref.title)
+                AbSeriesBlock(catalog.cycles.ifEmpty { listOfNotNull(data.cycle) },theme,actions)
+            }
             if(local!=null)Text("На устройстве: ${local.files.size} глав · "+abLocalSize(local),color=theme.muted,fontSize=12.sp)
             val voice=SearchEditionIdentity.voiceKey(ref.title,display.narrator)
             if(voice.isNotBlank())AbButton("Найти эту озвучку ещё где-то",theme) {
@@ -175,7 +179,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
             if(local==null) Text("Для очереди скачайте книгу на устройство",color=theme.muted,fontSize=11.sp)
             val metadata=remember(prefs,ref.title,version) {abStoredCatalog(prefs,ref.title)}
-            AbSeriesBlock(metadata.cycles,theme,actions.copy(cycle={dismiss();actions.cycle(it)}),metadata)
+            if(online==null)AbSeriesBlock(metadata.cycles,theme,actions.copy(cycle={dismiss();actions.cycle(it)}),metadata)
             val evidence=remember(prefs,version,ref.title) {
                 AbPublicMetadata.cached(prefs,metadata)?.optJSONArray("evidence") ?: JSONArray()
             }
@@ -197,6 +201,9 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
         }
     }
+    if(online!=null) Column(verticalArrangement=Arrangement.spacedBy(9.dp),content=content)
+    else AbDialog(if(confirmDelete&&canDelete) "Удалить книгу?" else "Карточка книги",theme,
+        {if(!deleting)dismiss()},content=content)
 }
 
 @Composable

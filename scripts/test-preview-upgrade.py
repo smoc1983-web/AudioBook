@@ -18,6 +18,8 @@ def cert(apk):return re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]
 assert cert(old)==cert(new)=='3a4cecd14bb3e983843871766909c3f07b3dc64379800f3e270e4a27d39affb7'
 assert cert(tests)==cert(new),'Instrumentation must keep the same signing identity'
 probe_identity=run(str(tools/'aapt'),'dump','badging',str(tests))
+min_sdk=int(re.search(r"sdkVersion:'([0-9]+)'",probe_identity)[1])
+assert int(run('adb','shell','getprop','ro.build.version.sdk'))>=min_sdk, 'Upgrade probe requires newer Android'
 probe_package=re.search(r"package: name='([^']+)'",probe_identity)[1]
 assert probe_package=='com.audiobookdownloader.preview.upgradeprobe'
 # The probe must execute code from the actually installed target, not copies of app classes.

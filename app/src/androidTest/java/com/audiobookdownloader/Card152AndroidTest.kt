@@ -1,6 +1,8 @@
 package com.audiobookdownloader
 
 import android.content.Intent
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -51,17 +53,45 @@ class Card152AndroidTest {
         compose.runOnIdle { assertEquals(4,plays) }
     }
 
-    @Test fun onlineNeverInheritsSavedImageAndLocalKeepsIt() {
-        val file=File(context.cacheDir,"test-card152.jpg")
-        file.outputStream().use { Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG,90,it) }
+    @Test fun switchingEditionsKeepsOnlySelectedImage() {
+        val dir=File(context.cacheDir,"audiobook-covers-v2").apply { mkdirs() }
+        val colors=listOf(android.graphics.Color.RED,android.graphics.Color.BLUE)
+        val urls=colors.indices.map { "https://example.org/cover-152-$it.jpg" }
+        val files=urls.map { url ->
+            File(dir,java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 255) })
+        }
         try {
-            runBlocking {
-                val path=file.absolutePath
-                assertNotNull(AbCoverStore.load(context,"local152","",path,"","",128))
-                for(key in listOf("one","two","one","none")) {
-                    assertNull(AbCoverStore.load(context,coverSlot(key),"",path,"","",128,strictEdition=true))
-                }
+            files.forEachIndexed { i,f ->
+                val bitmap=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(colors[i])
+                f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
             }
-        } finally { file.delete() }
+            var selection by mutableIntStateOf(0)
+            compose.setContent {
+                val n=selection
+                val title=if(n==0)"Срыв" else "Девятиэтажка"
+                val ref=BookRef(title,"https://example.org/books/$n",urls.getOrNull(n).orEmpty())
+                AbCover(title,null,ref,abTheme(2),Modifier.size(100.dp),describe=false,strictEdition=true)
+            }
+            fun verify(n:Int) {
+                val title=if(n==0)"Срыв" else "Девятиэтажка"
+                compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Обложка: $title").fetchSemanticsNodes().isNotEmpty() }
+                val image=compose.onNodeWithContentDescription("Обложка: $title").captureToImage().toPixelMap()
+                assertEquals(colors[n],image[image.width/2,image.height/2].toArgb())
+            }
+            verify(0)
+            compose.runOnIdle { selection=1 }
+            verify(1)
+            repeat(8) { selection=it%2 }
+            verify(1)
+            compose.runOnIdle { selection=2 }
+            compose.onNodeWithContentDescription("Обложка: Девятиэтажка").assertDoesNotExist()
+            runBlocking {
+                val path=files.first().absolutePath
+                assertNotNull(AbCoverStore.load(context,"local152","",path,"","",128))
+                assertNull(AbCoverStore.load(context,coverSlot("none"),"",path,"","",128,strictEdition=true))
+            }
+        } finally { files.forEach { it.delete() } }
     }
 }

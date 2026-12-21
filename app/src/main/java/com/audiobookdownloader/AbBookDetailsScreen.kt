@@ -169,18 +169,15 @@ internal fun AbPendingBookDetails(data:AbScreenData,actions:AbActions,books:List
 
 @Composable
 internal fun AbOnlineBookDetails(data: AbScreenData,actions: AbActions,books: List<LibraryBook>,
-    prefs: android.content.SharedPreferences,theme: AbTheme,onMenu:(BookRef)->Unit) {
+    prefs: android.content.SharedPreferences,theme: AbTheme) {
     val book=data.onlineBook ?: return
     val title=cleanBookTitle(data.pageTitle)
     val ref=BookRef(title,data.pageUrl,data.pageCover)
     val availability=AbSourceAvailability.get(prefs,data.pageUrl)
     Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
-        AbCompactCard(ref,null,data,books,prefs,theme,actions,online=book) {
-            AbBookSize(title,book.tracks,abFindLocal(books,title,ref.editionId),data.pageUrl,theme)
-            val metadata=remember(prefs,title,data.version) {abStoredCatalog(prefs,title)}
-            AbSeriesBlock(metadata.cycles.ifEmpty { listOfNotNull(data.cycle) },theme,actions)
-            AbButton("Действия с книгой",theme){onMenu(ref)}
-        }
+        var shelf by remember(ref){mutableStateOf(false)}
+        if(shelf)AbShelfPicker(ref,prefs,theme,data.version){shelf=false}
+        AbBookMenu(ref,null,prefs,theme,actions,data.version,data,books,online=book,onShelf={shelf=true},dismiss={})
         if(AbSourceAvailability.hidden(availability))Text(availability.label,color=theme.error,fontSize=13.sp)
         AbBookDownloadFeedback(data,title,theme)
     }
