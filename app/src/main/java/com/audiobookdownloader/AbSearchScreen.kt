@@ -335,7 +335,7 @@ internal fun AbSearchScreen(data: AbScreenData,actions: AbActions,books: List<Li
             item {AbPendingBookDetails(data,actions,books,theme)}
         data.onlineBook?.let { book ->
             item { AbOnlineBookDetails(data,actions,books,prefs,theme,onMenu) }
-            itemsIndexed(book.tracks,key={index,track->"$index:${track.src}"}) { index,track -> AbOnlineChapter(data,actions,theme,index,track) }
+
         }
         if(resultBooks.isNotEmpty() || data.cycleBrowsing || data.genre.isNotBlank()) item {
             val heading=if(data.genre.isNotBlank()) "Жанр: ${data.genre}"

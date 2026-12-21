@@ -527,9 +527,9 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             ChapterIdentity.edition(title,currentUrl)) }
         val resume=StableProgress.resume(prefs,title,serviceTracks)
         val position=if(restorePosition && resume.index==index)resume.position else 0
-        if (currentCoverUrl.isNotBlank() && !isBadCoverUrl(currentCoverUrl)) {
-            prefs.edit().putString(bookCoverKey(title), currentCoverUrl).apply()
-        }
+        val selected = currentCoverUrl.takeUnless { isBadCoverUrl(it) }.orEmpty()
+        prefs.edit().putString(bookUrlKey(title),currentUrl).putString(bookCoverKey(title),selected)
+            .putString(coverSlot(serviceTracks.first().editionId),selected).apply()
         try {
             onlineBookTitle = title
             onlineTrackTitle = book.tracks[index].title
@@ -896,6 +896,9 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         val attempt=sourceUrl.substringBefore('#').trimEnd('/')
         if(attempt in attemptedAudioSources || attemptedAudioSources.size>=8){failBookOpening("Подходящие резервные источники исчерпаны");return}
         attemptedAudioSources=attemptedAudioSources+attempt
+        val searchCover=bookSources(book).firstOrNull {
+            it.url.substringBefore('#').trimEnd('/')==attempt
+        }?.coverUrl.orEmpty().ifBlank { book.coverUrl.takeIf { book.url.substringBefore('#').trimEnd('/')==attempt }.orEmpty() }
         if(OpenAudioCatalog.fromPage(sourceUrl)!=null) {
             if(rememberResults)rememberSearchResults()
             val keepSearch=preserveSearchForBook()
@@ -917,7 +920,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                         failBookOpening("Название или автор не совпадают с выбранной книгой");return@launch
                     }
                     AbSourceAvailability.clearMismatch(prefs,book,sourceUrl)
-                    pageTitle=loaded.title;currentBookAuthor=loaded.author;currentCoverUrl=loaded.cover;player=loaded.data
+                    pageTitle=loaded.title;currentBookAuthor=loaded.author;currentCoverUrl=editionCover(searchCover,loaded.cover);player=loaded.data
                     bookPageLoading=false;bookPageError="";status="Глав: ${loaded.data.tracks.size}"
                     val availability=AbSourceAvailability.observe(prefs,sourceUrl,loaded.title,loaded.data)
                     val sizeOk=kotlinx.coroutines.withTimeoutOrNull(12_000L){abCheckAudioMinimum(prefs,sourceUrl,loaded.data)}!=false
@@ -932,12 +935,12 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                     }
                     bookOpening=null
                     val title=cleanBookTitle(pageTitle)
-                    val openedCard=BookLink(title,sourceUrl,loaded.cover,loaded.author)
+                    val openedCard=BookLink(title,sourceUrl,currentCoverUrl,loaded.author)
                     abRememberCatalog(prefs,openedCard)
                     if(availability==AbChapterAvailability.AVAILABLE)modernWork.launch {
                         AbSearchCache.indexBooks(context.applicationContext,listOf(openedCard))
                     }
-                    prefs.edit().putString(bookUrlKey(title),sourceUrl).putString(bookCoverKey(title),loaded.cover)
+                    prefs.edit().putString(bookUrlKey(title),sourceUrl).putString(bookCoverKey(title),currentCoverUrl)
                         .putString(abAuthorKey(title),loaded.author).apply()
                     if(!AbSourceAvailability.hidden(availability))StableProgress.observe(prefs,title,loaded.data.tracks,true)
                     loaded.data.tracks.forEach{track->trackStates[track.title]=if(isTrackDownloaded(track,title,downloadedIndex))TrackState.DOWNLOADED else TrackState.READY}
@@ -954,9 +957,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         }
         bookOpenId++
         // Source buttons always open this edition online. Saved/local books use openBookRef.
-        val selectedCover=bookSources(book).firstOrNull {
-            it.url.substringBefore('#').trimEnd('/')==selectedUrl.substringBefore('#').trimEnd('/')
-        }?.coverUrl.orEmpty().ifBlank{book.coverUrl}
+        val selectedCover=searchCover
         if(rememberResults)rememberSearchResults()
         val keepSearch=preserveSearchForBook()
         if(!keepSearch)cancelSearchMerges()
@@ -1631,6 +1632,15 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             openWebsiteBook(book, source)
         },
         openRef = { openBookRef(it) },
+        playCardChapter = { ref,local,tracks,index ->
+            if(local!=null) startLibraryTrack(local.title,local.files,index,false,local.editionId,local.bookId)
+            else {
+                prefs.edit().putString(coverSlot(ref.editionId),ref.cover)
+                    .putString(bookUrlKey(ref.title),ref.url).putString(bookCoverKey(ref.title),ref.cover).apply()
+                PlaybackService.play(context,ref.title,"online",preferDownloadedTracks(ref.title,tracks,libraryBooks),index)
+            }
+            appPage=AppPage.PLAYER
+        },
         cycle = { cycle -> openWebsiteCycle(cycle) },
         playOnline = { index ->
             player?.let { book ->
@@ -2038,7 +2048,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                             pageTitle
                                         )
 
-                                    currentCoverUrl = root.optString("cover").ifBlank{currentCoverUrl}
+                                    currentCoverUrl = editionCover(currentCoverUrl,root.optString("cover"))
 
                                     val playerObject =
                                         root.optJSONObject(

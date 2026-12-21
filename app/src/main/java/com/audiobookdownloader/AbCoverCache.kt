@@ -27,7 +27,7 @@ internal object AbCoverStore {
 
     suspend fun load(context: Context, key: String, localUri: String, localPath: String,
         direct: String, page: String, edge: Int, title: String = "", audio: String = "",
-        folder: String = ""): android.graphics.Bitmap? {
+        folder: String = "", strictEdition:Boolean=false): android.graphics.Bitmap? {
         peek(key)?.let { return it }
         val lock = locks[(key.hashCode() and Int.MAX_VALUE)%locks.size]
         lock.lock()
@@ -37,6 +37,13 @@ internal object AbCoverStore {
             slots.acquire()
             try {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if(strictEdition) {
+                    // Title-only widget files and page discoveries may belong to a different edition.
+                    val image=remote(context,direct,"",edge)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if(image!=null)memory.put(key,image)
+                    return image
+                }
                 val local = if (localUri.isNotBlank()) decode(edge) {
                     context.contentResolver.openInputStream(Uri.parse(localUri))
                 } else null

@@ -127,7 +127,7 @@ internal fun AbMenuEditionDownload(ref:BookRef,local:LibraryBook?,index:Download
 @Composable
 internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.SharedPreferences,
     theme: AbTheme,actions: AbActions,version: Int,index:DownloadedChapterIndex,
-    downloads:List<AbDownloadItem>,onShelf:()->Unit,dismiss:()->Unit) {
+    downloads:List<AbDownloadItem>,data:AbScreenData,books:List<LibraryBook>,onShelf:()->Unit,dismiss:()->Unit) {
     val context=androidx.compose.ui.platform.LocalContext.current
     var editMetadata by remember(local?.bookId){mutableStateOf(false)}
     if(editMetadata&&local!=null) {BookMetadataEditor(local,prefs,theme){editMetadata=false};return}
@@ -139,10 +139,8 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
     val queue=remember(version) {loadQueue(prefs)}
     val queueTitle=local?.title ?: ref.title
     val canDelete=abCanDeleteBookFiles(local)
-    AbDialog(if(confirmDelete&&canDelete) "Удалить книгу?" else "Действия с книгой",theme,{if(!deleting)dismiss()}) {
+    AbDialog(if(confirmDelete&&canDelete) "Удалить книгу?" else "Карточка книги",theme,{if(!deleting)dismiss()}) {
         val display=BookMetadata.ref(prefs,ref,local)
-        Text(display.title,color=theme.text,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-        if(local!=null)Text("На устройстве: ${local.files.size} глав · "+abLocalSize(local),color=theme.muted,fontSize=12.sp)
         if(confirmDelete&&canDelete) {
             Text("Будут удалены скачанные главы и служебные файлы этой книги. Коллекции, закладки и другие документы сохранятся. Отменить удаление нельзя.",color=theme.muted,fontSize=14.sp)
             if(deleteMessage.isNotBlank())Text(deleteMessage,color=theme.muted,fontSize=13.sp,lineHeight=20.sp)
@@ -160,22 +158,13 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
             AbButton("Отмена",theme,enabled=!deleting) {confirmDelete=false;deleteMessage=""}
         } else {
-            AbButton("Слушать книгу",theme,primary=true){dismiss();actions.openRef(ref)}
-            remember(ref, display.title) { publicBookCard(display.title, ref.url) }?.let { card ->
-                AbButton("Поделиться карточкой", theme) {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, card)
-                    try {
-                        context.startActivity(Intent.createChooser(send, "Поделиться книгой"))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        Toast.makeText(context, "Нет приложений для отправки", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            AbCompactCard(ref,local,data,books,prefs,theme,actions,dismiss=dismiss) {
+            if(local!=null)Text("На устройстве: ${local.files.size} глав · "+abLocalSize(local),color=theme.muted,fontSize=12.sp)
             val voice=SearchEditionIdentity.voiceKey(ref.title,display.narrator)
             if(voice.isNotBlank())AbButton("Найти эту озвучку ещё где-то",theme) {
                 dismiss();actions.searchNarration(NarrationLookup(ref,display.author,voice))
             }
-            AbMenuEditionDownload(ref,local,index,downloads,theme,actions.downloadEdition)
+            AbCollectionContinuations(ref,books,prefs,version,theme){dismiss();actions.openRef(it)}
             if(local!=null&&!local.identityAmbiguous)AbButton("Изменить сведения",theme){editMetadata=true}
             AbBookCollectionActions(ref,prefs,theme,version,onShelf)
             AbButton(if(moreActions) "Скрыть другие действия" else "Другие действия",theme){moreActions=!moreActions}
@@ -205,6 +194,7 @@ internal fun AbBookMenu(ref: BookRef,local: LibraryBook?,prefs: android.content.
             }
             }
             AbDeleteBookFilesAction(local,theme){confirmDelete=true}
+            }
         }
     }
 }

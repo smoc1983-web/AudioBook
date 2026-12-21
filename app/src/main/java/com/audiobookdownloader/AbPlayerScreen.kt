@@ -41,7 +41,11 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
     var panel by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf<AbPlayerPanel?>(null)}
     var shownDetails by remember(state.bookTitle,panel){mutableStateOf(20)}
     val bookmarkEdition=state.tracks.firstOrNull()?.editionId.orEmpty()
-    val ref=remember(prefs,state.bookTitle,bookmarkEdition,data.version) {bookRefFor(prefs,state.bookTitle,bookmarkEdition)}
+    val online=state.sourceType=="online"
+    val ref=remember(prefs,state.bookTitle,bookmarkEdition,data.version,online,state.tracks) {
+        val saved=bookRefFor(prefs,state.bookTitle,bookmarkEdition)
+        if(online) saved.copy(cover=prefs.getString(coverSlot(bookmarkEdition),"").orEmpty()) else saved
+    }
     val local=remember(books,state.bookTitle,bookmarkEdition) {abFindLocal(books,state.bookTitle,bookmarkEdition)}
     val marks=remember(prefs,state.bookTitle,bookmarkEdition,data.version) {loadBookmarks(prefs,state.bookTitle,bookmarkEdition)}
     val queue=remember(prefs,data.version) {loadQueue(prefs)}
@@ -58,7 +62,7 @@ internal fun AbPlayerScreen(data: AbScreenData,actions: AbActions,books: List<Li
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                 val height=minOf(maxHeight,maxWidth/.72f)
-                AbCover(state.bookTitle,local,ref,theme,Modifier.height(height).width(height*.72f),widgetBook=true)
+                AbCover(state.bookTitle,if(online)null else local,ref,theme,Modifier.height(height).width(height*.72f),widgetBook=true,strictEdition=online)
             }
             if(state.error.isNotBlank())Text(state.error,color=theme.error,fontSize=12.sp,maxLines=2)
             else if (state.playbackNote.isNotBlank() || state.isLoading) {

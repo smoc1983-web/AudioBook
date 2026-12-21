@@ -6,7 +6,11 @@ def run(*args):return subprocess.check_output(list(args),text=True,stderr=subpro
 serial=run('adb','get-serialno').strip();assert serial.startswith('emulator-'),'Disposable emulator required'
 package='com.audiobookdownloader.preview';tools=Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0';baseline=Path(os.environ.get('PREVIEW_UPGRADE_BASELINE_DIR','upgrade-baseline'))
 old=baseline/'Audiobook-Preview.apk'
-new=Path('app/build/outputs/apk/release/app-release.apk')
+arm=os.environ.get('PREVIEW_PACKAGE_ABI')=='arm64-v8a'
+if arm: assert 'arm64-v8a' in run('adb','shell','getprop','ro.product.cpu.abilist').split()[0].split(',')
+manifest=json.loads(Path('dist','preview-arm64-v8a-update.json' if arm else 'preview-update.json').read_text())
+new=Path('dist','Audiobook-Preview-arm64-v8a.apk' if arm else 'Audiobook-Preview.apk')
+assert new.name==manifest['apk'] and hashlib.sha256(new.read_bytes()).hexdigest()==manifest['sha256']
 tests=Path('upgradeProbe/build/outputs/apk/debug/upgradeProbe-debug.apk')
 out=Path(os.environ.get('PREVIEW_UPGRADE_EVIDENCE_DIR','startup-evidence'))
 out.mkdir(parents=True,exist_ok=True)
@@ -62,4 +66,7 @@ assert 'OLD_UPDATER_INSTALLER_CONFIRMATION_VERIFIED' in candidate_result,'Old in
 assert 'Success' in run('adb','install','-r',str(new))
 instrument('installedUpgradeKeepsDataAndNewName','upgrade_marker',marker)
 previous=json.loads((baseline/'preview-update.json').read_text());result={'baselineCode':previous['versionCode'],'newCode':100000+int(os.environ['GITHUB_RUN_NUMBER']),'oldUpdaterAcceptedNewApk':True,'oldUpdaterOpenedSystemConfirmation':True,'systemConfirmationCancelledForHostReplacement':True,'releaseBaselineSeededBySameSignedInstrumentation':True,'standalonePlatformProbe':True,'probeHasNoAppImplementationCopies':True,'probeNeedsNoNewRuntimeBridge':True,'androidPackageReplacementSucceeded':True,'label':'Audiobook','settingsCollectionFolderAndPrivateFilePreserved':True,'certificateUnchanged':True,'installationMethod':'adb install -r in disposable emulator; user will confirm installer on phone','holidayMigrationTested':bool(holiday_args),'actualInAppNetworkDownloadTested':False,'physicalPhone':False,'newBuildType':'release','debuggable':False,'privateAudioFileChecksumPreserved':True,'googlePlayProtectVerdictTested':False}
-(out/'installed-upgrade.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result))
+installed=run('adb','shell','pm','path',package).strip().removeprefix('package:')
+assert installed.startswith('/data/app/') and run('adb','shell','sha256sum',installed).split()[0]==manifest['sha256']
+result['sha256']=manifest['sha256']
+(out/('installed-arm64.json' if arm else 'installed-upgrade.json')).write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result))

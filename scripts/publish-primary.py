@@ -27,6 +27,19 @@ assert all(upgrade[key] is True for key in ("oldUpdaterOpenedSystemConfirmation"
 assert list(suites["tests"]) == Path("scripts/primary-suites.txt").read_text().splitlines()
 assert all(n > 0 for n in suites["tests"].values())
 files = {p.name: p for p in (apk, metadata)}
+compact_meta = root/'preview-arm64-v8a-update.json'
+compact = json.loads(compact_meta.read_text())
+arm = root/'Audiobook-Preview-arm64-v8a.apk'
+arm_upgrade = json.loads((evidence/'installed-arm64.json').read_text())
+assert upgrade['sha256']==sha
+assert compact['apk']==arm.name and compact['size']==arm.stat().st_size < apk.stat().st_size
+assert compact['sha256']==publisher['digest'](arm)==arm_upgrade['sha256']
+for field in ('packageName','versionCode','versionName','certificateSha256','commit','changes'):
+    assert compact[field]==manifest[field]
+for field in ('baselineCode','newCode','oldUpdaterOpenedSystemConfirmation','androidPackageReplacementSucceeded',
+              'certificateUnchanged','privateAudioFileChecksumPreserved','settingsCollectionFolderAndPrivateFilePreserved'):
+    assert arm_upgrade[field]==upgrade[field]
+files.update({arm.name:arm,compact_meta.name:compact_meta})
 release = publisher["publish"](root, manifest["versionName"], source, manifest, files)
 public = publisher["api"]("releases?per_page=30")
 assert next(r for r in public if not r["draft"] and r["tag_name"].startswith("preview-v"))["id"] == release["id"]

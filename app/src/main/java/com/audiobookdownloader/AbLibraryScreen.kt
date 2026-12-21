@@ -235,7 +235,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
                     val local=abFindLocal(books,ref.title,ref.editionId)
                     Column(Modifier.weight(1f)) {
                         AbPoster(ref,local,theme,AbBookProgress.forRef(prefs,ref,local,data.playback,durationCache),
-                            Modifier.fillMaxWidth()){actions.openRef(ref)}
+                            Modifier.fillMaxWidth()){onMenu(ref)}
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Text(if(local!=null) "${local.files.size} глав" else "",color=theme.muted,
                                 fontSize=11.sp,modifier=Modifier.weight(1f))
@@ -250,7 +250,7 @@ internal fun AbLibraryScreen(data: AbScreenData,actions: AbActions,sync: Library
             val local=abFindLocal(books,ref.title,ref.editionId)
             val author=BookMetadata.ref(prefs,ref,local).author
             AbBookRow(ref,local,author,
-                theme,AbBookProgress.forRef(prefs,ref,local,data.playback,durationCache),onClick={actions.openRef(ref)},onMenu={onMenu(ref)})
+                theme,AbBookProgress.forRef(prefs,ref,local,data.playback,durationCache),onClick={onMenu(ref)},onMenu={onMenu(ref)})
         }
     }
     }

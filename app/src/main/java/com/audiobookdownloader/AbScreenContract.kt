@@ -62,5 +62,6 @@ internal data class AbActions(
     val deleteBook: (LibraryBook, (Boolean,String)->Unit) -> Unit,
     val skin: (Int) -> Unit,
     val chooseBackground: () -> Unit,
-    val clearBackground: () -> Unit
+    val clearBackground: () -> Unit,
+    val playCardChapter:(BookRef,LibraryBook?,List<ServiceTrack>,Int)->Unit = {_,_,_,_->}
 )

@@ -22,3 +22,16 @@ internal fun publicBookCard(title: String, address: String): String? {
     if (!route.matches(uri.rawPath)) return null
     return title.trim() + "\n" + address
 }
+
+internal fun bookCardText(title:String, author:String, page:String):String {
+    fun safe(value:String) = value.trim().takeIf {
+        it.length in 1..300 && it.none { ch -> ch.isISOControl() || ch=='/' || ch=='\\' } &&
+            !it.contains("://") && !it.startsWith("content:",true)
+    }
+    val name=safe(title) ?: "Аудиокнига"
+    val link=publicBookCard(title,page)?.substringAfterLast('\n')
+    return listOfNotNull(name,safe(author),link).joinToString("\n")
+}
+
+internal fun editionCover(selected:String, discovered:String)=selected.ifBlank { discovered }
+internal fun coverSlot(edition:String)="online_cover_v2_$edition"
