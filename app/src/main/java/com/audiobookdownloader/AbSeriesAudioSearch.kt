@@ -93,7 +93,8 @@ private suspend fun abCycleSearch(context:Context,prefs:android.content.SharedPr
 
 /** Use the same page analyzer as a tap on a search result. Never start a player or a download. */
 internal data class AbProbedPlaylist(
-    val title:String,val author:String,val player:PlayerData,val listedTracks:Int=player.tracks.size
+    val title:String,val author:String,val player:PlayerData,val listedTracks:Int=player.tracks.size,
+    val narrator:String="",val preview:Boolean=false,val page:String=""
 )
 internal suspend fun abProbePlaylist(context:Context,address:String,onEmpty:()->Unit={}):AbProbedPlaylist? {
     if(OpenAudioCatalog.fromPage(address)!=null){
@@ -109,13 +110,14 @@ internal suspend fun abProbePlaylist(context:Context,address:String,onEmpty:()->
                 fun finish(value:AbProbedPlaylist?){if(reply.isActive)reply.resumeWith(Result.success(value))}
                 browser=abCreateBrowser(context,{finish(null)},searchOwned=true) {
                     settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.loadsImagesAutomatically=false
-                    val created=AbOpenPageTask(this,address,{},23_000L){root,_,error->
+                    val created=AbOpenPageTask(this,address,{},23_000L){root,page,error->
                         if(reply.isActive&&error=="Страница открылась, но источник не передал читаемый список глав.")onEmpty()
                         val playlist=root?.optJSONObject("player")
                         val parsed=playlist?.let{parsePlayer(it)}
                         finish(if(error.isBlank()&&parsed!=null&&parsed.tracks.isNotEmpty())
                             AbProbedPlaylist(root?.optString("title").orEmpty(),root?.optString("author").orEmpty(),
-                                parsed,playlist?.optJSONArray("playlist")?.length() ?: parsed.tracks.size) else null)
+                                parsed,playlist?.optJSONArray("playlist")?.length() ?: parsed.tracks.size,
+                                root?.optString("narrator").orEmpty(),root?.optBoolean("preview")==true,page) else null)
                     }
                     task=created
                     AbWebViews.onClose(this){created.close();finish(null)}

@@ -95,7 +95,8 @@ internal fun LibraryRootsList(state:LibraryRootsState?,busy:Boolean,text:Color,a
                 issues[LibraryRootRules.treeKey(raw)]?.let{Text(it,color=text,fontSize=12.sp)}
                 LibraryRootAction("Отключить $label",accent,!busy&&state.saved){remove(raw)}
             }
-            LibraryRootAction("Добавить папку",accent,!busy&&state.saved&&state.roots.size<LibraryRootRules.MAX_ROOTS,add)
+            LibraryRootAction(if(state.roots.size>=LibraryRootRules.MAX_ROOTS)"Выбрать подключённую папку повторно" else "Добавить папку",
+                accent,!busy&&state.saved,add)
             if(state.roots.size>=LibraryRootRules.MAX_ROOTS)Text("Подключено 32 папки — достигнут предел.",color=text)
         }
     }

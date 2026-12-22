@@ -418,6 +418,7 @@ fun scanLibraryReport(context: Context? = null): LibraryScanResult {
     val unfinished=unfinishedLibraryChapters(context)
     val completed=filterUnfinishedLibraryChapters(books.values,root,unfinished)
     val libraryTrace=JSONObject().put("audioPermission",hasLibraryAudioPermission(context))
+        .put("rootsValid",rootSnapshot.valid).put("rootsSaved",rootSnapshot.saved)
         .put("treeConfigured",rootSnapshot.roots.isNotEmpty()).put("rootCount",rootSnapshot.roots.size)
         .put("unavailableRootCount",rootScan.issues.size).put("folderUnavailable",folderUnavailable)
         .put("booksBeforeDownloadFilter",books.size).put("books",completed.size)

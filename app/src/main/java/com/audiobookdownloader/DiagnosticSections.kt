@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Export only technical metrics; never copy raw source payloads or search examples. */
 internal object AbDiagnosticSections {
     private val metrics=setOf("count","withAuthor","httpStatus","status","attempt","attempts","bytes","total","duration",
-        "audioPermission","treeConfigured","folderUnavailable","booksBeforeDownloadFilter","books","chapters","unfinishedKeys",
+        "audioPermission","treeConfigured","rootCount","unavailableRootCount","rootsValid","rootsSaved","folderUnavailable","booksBeforeDownloadFilter","books","chapters","unfinishedKeys",
         "hasError","blocked","blockedAdvertising","hasPlaylist","tracks","trackCount","rows","found","parsed","loaded","cached","elapsedMs")
     private val containers=setOf("sites","playlistLoad","sourceDebug","parser","result","response","summary")
     fun summary(raw:String,knownSources:Set<String>):String = try {

@@ -4,6 +4,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitAll
 import androidx.compose.foundation.layout.size
 import android.app.DownloadManager
@@ -527,9 +528,9 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             ChapterIdentity.edition(title,currentUrl)) }
         val resume=StableProgress.resume(prefs,title,serviceTracks)
         val position=if(restorePosition && resume.index==index)resume.position else 0
-        if (currentCoverUrl.isNotBlank() && !isBadCoverUrl(currentCoverUrl)) {
-            prefs.edit().putString(bookCoverKey(title), currentCoverUrl).apply()
-        }
+        val selected = currentCoverUrl.takeUnless { isBadCoverUrl(it) }.orEmpty()
+        prefs.edit().putString(bookUrlKey(title),currentUrl).putString(bookCoverKey(title),selected)
+            .putString(coverSlot(serviceTracks.first().editionId),selected).apply()
         try {
             onlineBookTitle = title
             onlineTrackTitle = book.tracks[index].title
@@ -879,29 +880,17 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         status=if(source.isBlank())bookPageError else "$source: $bookPageError"
     }
 
-    fun nextAudioSource(book:BookLink,failedUrl:String):BookSource? {
-        if(attemptedAudioSources.size>=8)return null
-        val failed=failedUrl.substringBefore('#').trimEnd('/')
-        return bookSources(book).filter { source ->
-            val address=source.url.substringBefore('#').trimEnd('/')
-            val availability=AbSourceAvailability.get(prefs,source.url)
-            address!=failed && address !in attemptedAudioSources &&
-                availability!=AbChapterAvailability.EMPTY && !AbSourceAvailability.hidden(availability) &&
-                !AbSourceAvailability.tooSmall(prefs,source.url) && supportedBookUrl(source.url)!=null
-        }.minByOrNull{AbSourceAvailability.get(prefs,it.url).priority}
-    }
-
-    fun openWebsiteBook(book: BookLink, sourceUrl: String = book.url,rememberResults:Boolean=true) {
-        if(rememberResults)attemptedAudioSources=emptySet()
+    fun openWebsiteBook(book: BookLink, sourceUrl: String = book.url,rememberResults:Boolean=true,direct:Boolean=false) {
         val attempt=sourceUrl.substringBefore('#').trimEnd('/')
-        if(attempt in attemptedAudioSources || attemptedAudioSources.size>=8){failBookOpening("Подходящие резервные источники исчерпаны");return}
-        attemptedAudioSources=attemptedAudioSources+attempt
+        val searchCover=bookSources(book).firstOrNull {
+            it.url.substringBefore('#').trimEnd('/')==attempt
+        }?.coverUrl.orEmpty().ifBlank { book.coverUrl.takeIf { book.url.substringBefore('#').trimEnd('/')==attempt }.orEmpty() }
         if(OpenAudioCatalog.fromPage(sourceUrl)!=null) {
             if(rememberResults)rememberSearchResults()
             val keepSearch=preserveSearchForBook()
             if(!keepSearch)cancelSearchMerges()
             val request=++bookOpenId
-            bookOpening=AbBookOpen(book,sourceUrl);bookPageLoading=true;bookPageError=""
+            bookOpening=AbBookOpen(book,sourceUrl,direct);bookPageLoading=true;bookPageError=""
             searchSessionActive=true;searchScreenId++;searchScrollTarget=0 to 0
             if(!keepSearch){unifiedQuery="";unifiedSearchId++;cycleRequestId++;cycleLoading=false;cycleBrowsing=false}
             genrePending=emptySet();genreExternalLoading=false;detectedCycle=null;selectedGenre=""
@@ -912,12 +901,13 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                 try {
                     val loaded=withContext(Dispatchers.IO){VerifiedBooks.load(sourceUrl)}
                     if(request!=bookOpenId)return@launch
-                    if(!abOpenedBookMatches(book,loaded.title,loaded.author)){
+                    val problem=abEditionProblem(AbBookOpen(book,sourceUrl,direct),sourceUrl,loaded.title,loaded.author)
+                    if(problem!=null){
                         AbSourceAvailability.recordMismatch(prefs,book,sourceUrl)
-                        failBookOpening("Название или автор не совпадают с выбранной книгой");return@launch
+                        failBookOpening(problem);return@launch
                     }
                     AbSourceAvailability.clearMismatch(prefs,book,sourceUrl)
-                    pageTitle=loaded.title;currentBookAuthor=loaded.author;currentCoverUrl=loaded.cover;player=loaded.data
+                    pageTitle=loaded.title;currentBookAuthor=loaded.author;currentCoverUrl=editionCover(searchCover,loaded.cover);player=loaded.data
                     bookPageLoading=false;bookPageError="";status="Глав: ${loaded.data.tracks.size}"
                     val availability=AbSourceAvailability.observe(prefs,sourceUrl,loaded.title,loaded.data)
                     val sizeOk=kotlinx.coroutines.withTimeoutOrNull(12_000L){abCheckAudioMinimum(prefs,sourceUrl,loaded.data)}!=false
@@ -925,19 +915,18 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                     if(!sizeOk||AbSourceAvailability.hidden(availability)){
                         status=availability.label
                         if(!sizeOk||prefs.getBoolean("search_hide_previews",false)){
-                            val next=bookSources(book).firstOrNull{it.url!=sourceUrl&&it.url.substringBefore('#').trimEnd('/') !in attemptedAudioSources&&!AbSourceAvailability.hidden(AbSourceAvailability.get(prefs,it.url))&&!AbSourceAvailability.tooSmall(prefs,it.url)}
-                            if(next!=null)openWebsiteBook(book,next.url,false) else failBookOpening("Издание содержит демо или возможный фрагмент. Выберите другой источник.")
+                            failBookOpening("Издание содержит демо или возможный фрагмент. Выберите другой источник.")
                             return@launch
                         }
                     }
                     bookOpening=null
                     val title=cleanBookTitle(pageTitle)
-                    val openedCard=BookLink(title,sourceUrl,loaded.cover,loaded.author)
+                    val openedCard=BookLink(title,sourceUrl,currentCoverUrl,loaded.author)
                     abRememberCatalog(prefs,openedCard)
                     if(availability==AbChapterAvailability.AVAILABLE)modernWork.launch {
                         AbSearchCache.indexBooks(context.applicationContext,listOf(openedCard))
                     }
-                    prefs.edit().putString(bookUrlKey(title),sourceUrl).putString(bookCoverKey(title),loaded.cover)
+                    prefs.edit().putString(bookUrlKey(title),sourceUrl).putString(bookCoverKey(title),currentCoverUrl)
                         .putString(abAuthorKey(title),loaded.author).apply()
                     if(!AbSourceAvailability.hidden(availability))StableProgress.observe(prefs,title,loaded.data.tracks,true)
                     loaded.data.tracks.forEach{track->trackStates[track.title]=if(isTrackDownloaded(track,title,downloadedIndex))TrackState.DOWNLOADED else TrackState.READY}
@@ -952,15 +941,17 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             status="Не удалось открыть выбранный источник: некорректная ссылка"
             return
         }
+        if(direct&&!abIsBookDetailAddress(selectedUrl)){
+            status="Укажите ссылку на страницу книги."
+            return
+        }
         bookOpenId++
         // Source buttons always open this edition online. Saved/local books use openBookRef.
-        val selectedCover=bookSources(book).firstOrNull {
-            it.url.substringBefore('#').trimEnd('/')==selectedUrl.substringBefore('#').trimEnd('/')
-        }?.coverUrl.orEmpty().ifBlank{book.coverUrl}
+        val selectedCover=searchCover
         if(rememberResults)rememberSearchResults()
         val keepSearch=preserveSearchForBook()
         if(!keepSearch)cancelSearchMerges()
-        bookOpening=AbBookOpen(book,selectedUrl)
+        bookOpening=AbBookOpen(book,selectedUrl,direct)
         bookPageLoading=true;bookPageError=""
         searchScrollTarget=0 to 0
         searchSessionActive = true
@@ -983,9 +974,8 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         player = null
         bookLinks = emptyList()
         resumeAfterLoad = false
-        abRememberCatalog(prefs, book.copy(url=selectedUrl,coverUrl=selectedCover))
         currentCoverUrl = selectedCover
-        currentBookAuthor = book.author.ifBlank { prefs.getString(abAuthorKey(cleanBookTitle(book.title)), "").orEmpty() }
+        currentBookAuthor = book.author
         pageTitle = book.title
         trackStates.clear()
         currentUrl = selectedUrl
@@ -1064,7 +1054,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         resumeAfterLoad = false
         if(directUrl!=null) {
             cycleBrowsing=false
-            openWebsiteBook(BookLink("",directUrl),rememberResults=false)
+            openWebsiteBook(BookLink("",directUrl),rememberResults=false,direct=true)
             return
         }
         currentUrl = ""
@@ -1107,7 +1097,6 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
         if(libraryBook!=null) {
             openDownloadedBook(libraryBook,autoPlay)
         } else if (ref.url.isNotBlank()) {
-            attemptedAudioSources=setOf(ref.url.substringBefore('#').trimEnd('/'))
             val savedAuthor=prefs.getString(abAuthorKey(ref.title),"").orEmpty()
                 .ifBlank{OpenedBookIdentity.presentationAuthor(ref.title)}
             val displayTitle=OpenedBookIdentity.cleanPresentation(ref.title,savedAuthor).ifBlank{ref.title}
@@ -1605,7 +1594,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             }
         }},
         backSearch = {backToSearchResults()},
-        retryBook = {bookOpening?.let{openWebsiteBook(it.book,it.sourceUrl)}},
+        retryBook = {bookOpening?.let{openWebsiteBook(it.book,it.sourceUrl,direct=it.direct)}},
         query = { searchText = it },
         search = { runModernSearch() },
         searchRanked = { book ->
@@ -1631,6 +1620,15 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
             openWebsiteBook(book, source)
         },
         openRef = { openBookRef(it) },
+        playCardChapter = { ref,local,tracks,index ->
+            if(local!=null) startLibraryTrack(local.title,local.files,index,false,local.editionId,local.bookId)
+            else {
+                prefs.edit().putString(coverSlot(ref.editionId),ref.cover)
+                    .putString(bookUrlKey(ref.title),ref.url).putString(bookCoverKey(ref.title),ref.cover).apply()
+                PlaybackService.play(context,ref.title,"online",preferDownloadedTracks(ref.title,tracks,libraryBooks),index)
+            }
+            appPage=AppPage.PLAYER
+        },
         cycle = { cycle -> openWebsiteCycle(cycle) },
         playOnline = { index ->
             player?.let { book ->
@@ -1815,7 +1813,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                     val openedCatalogueCard=if(ranked==null && narration==null && !force)
                         abOpenedCatalogMatch(prefs,requestQuery,requestSources) else null
                     fun active()=requestId==unifiedSearchId && unifiedQuery.isNotBlank()
-                    suspend fun merge(reports:Map<String,SiteSearchResult>):List<BookLink> = withContext(Dispatchers.Default){
+                    suspend fun merge(reports:Map<String,SiteSearchResult>,authorFilter:String=referenceAuthor):List<BookLink> = withContext(Dispatchers.Default){
                         val job=kotlinx.coroutines.currentCoroutineContext()
                         val catalogue=openedCatalogueCard?.let{card->
                             val site=bookSiteName(card.url)
@@ -1828,8 +1826,8 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                         when {
                             narration!=null -> result.mapNotNull{narration.match(prefs,it)}
                             ranked!=null -> result.mapNotNull{rankedAudioResult(prefs,ranked,it)}
-                            referenceAuthor.isBlank() -> result
-                            else -> result.filter{it.author.isBlank()||SeriesAuthorityRules.author(it.author)==SeriesAuthorityRules.author(referenceAuthor)}
+                            authorFilter.isBlank() -> result
+                            else -> result.filter{it.author.isBlank()||SeriesAuthorityRules.author(it.author)==SeriesAuthorityRules.author(authorFilter)}
                         }
                     }
                     suspend fun presentCached(saved:Map<String,SiteSearchResult>){
@@ -1865,25 +1863,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                             if(saved.isNotEmpty() || openedCatalogueCard!=null)presentCached(saved.mapValues{AbGlobalBookResults.nativeResult(it.value,requestQuery)})
                         }
                         if(!active())return@AbSearchTaskEffect
-                        val reference = if (retry != null) OfficialCycleSearch.Reference(null, retry.author)
-                        else {
-                            publishSearch(message="Сначала сверяю книгу и цикл по Author.Today и Литрес…")
-                            OfficialCycleSearch.preflight(requestQuery,context)
-                        }
-                        val rankedSeries=if(ranked!=null&&narration==null)rankedCycle(prefs,ranked) else null
-                        val template=if(ranked==null&&narration==null)reference.template else null
-                        if(!active())return@AbSearchTaskEffect
-                        referenceAuthor=reference.author
-                        val target=rankedSeries ?: template?.let{
-                            val primary=it.sources.sortedWith(compareByDescending<OfficialSource>{source->source.complete&&source.error.isBlank()}
-                                .thenByDescending{source->source.books.mapNotNull{book->book.order}.distinct().size}
-                                .thenBy{source->source.provider!="Author.Today"}).first()
-                            BookCycle(primary.series,referenceUrl=primary.seriesUrl,referenceSite=primary.provider,seedAuthor=it.author)
-                        }
-                        if(target!=null)runCycle(target)
-                        else {
-                            if (retry == null && ranked == null && narration == null)
-                                searchRetry = AbSearchRetry(requestId, requestQuery, selectedSearchSource, referenceAuthor)
+                        suspend fun runSources(){
                             abRunUnifiedBookSearch(context,requestQuery,prefs,requestedSites,refreshCached=true,priorPreview=priorPreview,onCached={saved->presentCached(saved)}){site,report->
                                 if(active()){
                                     val limited=report.copy(books=report.books.take(AB_SEARCH_LIMIT))
@@ -1910,14 +1890,54 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                     }
                                 }
                             }
-                            unifiedMergeJob?.join()
-                            if(active()){
-                                if(ranked!=null&&activeSearchBooks().isEmpty()){
-                                    val local=libraryBooks.any{it.files.isNotEmpty()&&SeriesAuthorityRules.sameTitle(ranked.title,it.title,"")}
-                                    rankedAudioStatus(ranked,local,requestSources.isNotEmpty()&&requestSources.all{searchReports[it]?.error.isNullOrBlank()})?.let{publishSearch(message=it)}
+                        }
+                        kotlinx.coroutines.coroutineScope {
+                            // Ordinary searches can stream results while the two reference catalogues respond.
+                            val early=if(retry==null && ranked==null && narration==null)
+                                async { runSources() } else null
+                            val reference = if (retry != null) OfficialCycleSearch.Reference(null, retry.author)
+                            else {
+                                publishSearch(message="Ищу книги и сверяю цикл…")
+                                OfficialCycleSearch.preflight(requestQuery,context)
+                            }
+                            val rankedSeries=if(ranked!=null&&narration==null)rankedCycle(prefs,ranked) else null
+                            val template=if(ranked==null&&narration==null)reference.template else null
+                            if(!active())return@coroutineScope
+                            referenceAuthor=reference.author
+                            val target=rankedSeries ?: template?.let{
+                                val primary=it.sources.sortedWith(compareByDescending<OfficialSource>{source->source.complete&&source.error.isBlank()}
+                                    .thenByDescending{source->source.books.mapNotNull{book->book.order}.distinct().size}
+                                    .thenBy{source->source.provider!="Author.Today"}).first()
+                                BookCycle(primary.series,referenceUrl=primary.seriesUrl,referenceSite=primary.provider,seedAuthor=it.author)
+                            }
+                            if(target!=null){
+                                early?.cancelAndJoin()
+                                if(!active())return@coroutineScope
+                                unifiedMergeVersion++
+                                unifiedMergeJob?.cancel()
+                                unifiedMerging=false
+                                runCycle(target)
+                            }
+                            else {
+                                if (retry == null && ranked == null && narration == null)
+                                    searchRetry = AbSearchRetry(requestId, requestQuery, selectedSearchSource, referenceAuthor)
+                                if(early==null)runSources() else early.await()
+                                if(!active())return@coroutineScope
+                                unifiedMergeJob?.join()
+                                // A final author constraint may arrive after the last audio result.
+                                if(active() && early!=null && referenceAuthor.isNotBlank()){
+                                    val reports=searchReports
+                                    val filtered=merge(cachedReports+reports)
+                                    if(active())publishSearch(filtered,unifiedSearchStatus(reports,filtered.size,requestSources))
                                 }
-                                if(retry==null&&ranked==null&&narration==null&&!cycleBrowsing)
-                                    abExactCycleSeed(activeSearchBooks(),requestQuery)?.let{runCycle(it)}
+                                if(active()){
+                                    if(ranked!=null&&activeSearchBooks().isEmpty()){
+                                        val local=libraryBooks.any{it.files.isNotEmpty()&&SeriesAuthorityRules.sameTitle(ranked.title,it.title,"")}
+                                        rankedAudioStatus(ranked,local,requestSources.isNotEmpty()&&requestSources.all{searchReports[it]?.error.isNullOrBlank()})?.let{publishSearch(message=it)}
+                                    }
+                                    if(retry==null&&ranked==null&&narration==null&&!cycleBrowsing)
+                                        abExactCycleSeed(activeSearchBooks(),requestQuery)?.let{runCycle(it)}
+                                }
                             }
                         }
                         if(active())finishSearchMeasurement()
@@ -2002,13 +2022,6 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                     val opening=bookOpening
                                     if(opening!=null) {
                                         AbSourceAvailability.record(prefs,opening.sourceUrl,false)
-                                        val alternate=nextAudioSource(opening.book,opening.sourceUrl)
-                                        if(alternate!=null) {
-                                            modernWork.launch {
-                                                if(navigationActive[0] && navigationId==loadId)openWebsiteBook(opening.book,alternate.url,false)
-                                            }
-                                            return@AbOpenPageTask
-                                        }
                                     }
                                 }
                                 if(root!=null&&AbBookSources.isAudioOnline(url)) {
@@ -2038,7 +2051,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                             pageTitle
                                         )
 
-                                    currentCoverUrl = root.optString("cover").ifBlank{currentCoverUrl}
+                                    currentCoverUrl = editionCover(currentCoverUrl,root.optString("cover"))
 
                                     val playerObject =
                                         root.optJSONObject(
@@ -2058,9 +2071,11 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                             parsed != null
                                         ) {
                                             val opening=bookOpening
-                                            if(opening!=null&&!abOpenedBookMatches(opening.book,pageTitle,root.optString("author"))){
+                                            val problem=opening?.let{abEditionProblem(it,url,root.optString("title"),
+                                                root.optString("author"),root.optString("narrator"),root.optBoolean("preview"))}
+                                            if(opening!=null&&problem!=null){
                                                 AbSourceAvailability.recordMismatch(prefs,opening.book,opening.sourceUrl)
-                                                failBookOpening("Название или автор не совпадают с выбранной книгой");return@launch
+                                                failBookOpening(problem);return@launch
                                             }
                                             if(opening!=null)AbSourceAvailability.clearMismatch(prefs,opening.book,opening.sourceUrl)
                                             val availability=AbSourceAvailability.observe(prefs,url,pageTitle,parsed)
@@ -2072,11 +2087,9 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                             if(!sizeOk||AbSourceAvailability.hidden(availability)){
                                                 resumeAfterLoad=false
                                                 if(!sizeOk||prefs.getBoolean("search_hide_previews",false)){
-                                                    val next=opening?.book?.let{bookSources(it)}?.firstOrNull{source->
-                                                        source.url!=url&&source.url!=opening?.sourceUrl&&source.url.substringBefore('#').trimEnd('/') !in attemptedAudioSources&&!AbSourceAvailability.hidden(AbSourceAvailability.get(prefs,source.url))&&!AbSourceAvailability.tooSmall(prefs,source.url)
-                                                    }
-                                                    if(next!=null&&opening!=null)openWebsiteBook(opening.book,next.url,false)
-                                                    else failBookOpening("Издание содержит демо или возможный фрагмент. Вернитесь к результатам и выберите другой источник.")
+                                                    failBookOpening(if(availability==AbChapterAvailability.PREVIEW)
+                                                        "Доступно только демо. Выберите другой источник."
+                                                        else "Возможно, доступен только фрагмент. Проверьте книгу на сайте.")
                                                     return@launch
                                                 }
                                             }
@@ -2098,7 +2111,8 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
                                                 )
 
                                             val openedCard=BookLink(realBookTitle,currentUrl,currentCoverUrl,currentBookAuthor,
-                                                genres=abReadGenres(root.optJSONArray("genres")),cycles=abReadCycles(root.optJSONArray("cycles")))
+                                                genres=abReadGenres(root.optJSONArray("genres")),cycles=abReadCycles(root.optJSONArray("cycles")),
+                                                narrator=root.optString("narrator"))
                                             abRememberCatalog(prefs,openedCard)
                                             if(availability==AbChapterAvailability.AVAILABLE)modernWork.launch {
                                                 AbSearchCache.indexBooks(context.applicationContext,listOf(openedCard))
@@ -2165,10 +2179,7 @@ internal fun AudioBookApp(searchInput: AbSearchInputModel,libraryAccessVersion: 
 
                                         } else {
                                             AbSourceAvailability.record(prefs,url,false)
-                                            val opening=bookOpening
-                                            val alternate=opening?.let{nextAudioSource(it.book,it.sourceUrl)}
-                                            if(opening!=null&&alternate!=null)openWebsiteBook(opening.book,alternate.url,false)
-                                            else failBookOpening("Источник не передал список глав.")
+                                            failBookOpening("Источник не передал список глав.")
                                         }
 
                                     } else {

@@ -59,7 +59,7 @@ internal object LibraryRoots {
     }catch(_:Exception){LibraryRootsState(valid=false)}}
     @Synchronized internal fun add(p:SharedPreferences,uri:String):Boolean {
         val before=load(p);require(before.valid&&before.saved){"Сначала восстановите список папок"}
-        val next=LibraryRootRules.add(before.roots,uri)
+        val next=LibraryRootRules.reconnect(before.roots,uri)
         return next==before.roots||write(p,encode(next))
     }
     @Synchronized internal fun remove(p:SharedPreferences,uri:String):Boolean {
@@ -84,9 +84,9 @@ internal object LibraryRoots {
         val before=load(c);require(before.valid&&before.saved){"Сначала восстановите список папок"}
         LibraryRootRules.add(before.roots,raw) // Check limits before acquiring a new grant.
         val resolver=c.contentResolver
-        try{resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
-        catch(_:SecurityException){resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}
-        require(resolver.persistedUriPermissions.any{it.isReadPermission&&LibraryRootRules.treeKey(it.uri.toString())==LibraryRootRules.treeKey(raw)}){"Провайдер не сохранил доступ для последующих запусков"}
+        // Library scans need read only. Deletion has its own explicit write grant flow.
+        resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        require(resolver.persistedUriPermissions.any{it.isReadPermission&&it.uri==uri}){"Провайдер не сохранил доступ для последующих запусков"}
         return add(prefs(c),raw)
     }
     fun disconnect(c:Context,uri:String)=remove(prefs(c),uri)

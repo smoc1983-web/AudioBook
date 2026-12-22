@@ -50,9 +50,26 @@ fun isHourInWindow(
     }
 }
 
+private fun historyKey(title:String)="recent_edition_"+ChapterIdentity.hash(title)
+
+internal data class RecentBook(val ref:BookRef,val local:LibraryBook?)
+
+internal fun recentBook(prefs:android.content.SharedPreferences,title:String,books:List<LibraryBook>):RecentBook {
+    val saved=prefs.getString(historyKey(title),"").orEmpty()
+    val ref=bookRefFor(prefs,title,saved.substringAfter(':',""))
+    val slot=coverSlot(ref.editionId)
+    // 4.2.152 already wrote per-edition covers, but history still contained titles only.
+    val online=saved.startsWith("online:") || (saved.isBlank() && ref.url.isNotBlank() && prefs.contains(slot))
+    val local=if(online)null else abFindLocal(books,title,ref.editionId)
+    if(local!=null)return RecentBook(ref,local)
+    return RecentBook(ref.copy(cover=prefs.getString(slot,"").orEmpty()),null)
+}
+
 fun addListeningHistory(
     prefs: android.content.SharedPreferences,
-    bookTitle: String
+    bookTitle: String,
+    editionId:String="",
+    online:Boolean=false
 ) {
     if (bookTitle.isBlank()) return
 
@@ -73,11 +90,11 @@ fun addListeningHistory(
 
     items.add(0, bookTitle)
 
+    val editor=prefs.edit()
     while (items.size > 5) {
-        items.removeAt(items.lastIndex)
+        editor.remove(historyKey(items.removeAt(items.lastIndex)))
     }
-
-    prefs.edit()
+    editor.putString(historyKey(bookTitle),(if(online)"online:" else "local:")+editionId)
         .putString(
             "listening_history",
             items.joinToString("|||")

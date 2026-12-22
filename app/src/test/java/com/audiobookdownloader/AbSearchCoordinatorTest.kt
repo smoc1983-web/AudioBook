@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AbSearchCoordinatorTest {
+    @Test(timeout=5000) fun deliveryDoesNotBlockTheNextBrowser()=runBlocking {
+        val nextStarted=CompletableDeferred<Unit>()
+        val delivered=mutableListOf<String>()
+        AbSearchCoordinator.search(listOf("first","second"),{1000L},{site->
+            if(site=="second")nextStarted.complete(Unit)
+            SiteSearchResult(emptyList())
+        },kotlinx.coroutines.sync.Semaphore(1)){site,_->
+            if(site=="first")withTimeout(2000L){nextStarted.await()}
+            delivered.add(site)
+        }
+        assertEquals(listOf("first","second"),delivered)
+    }
+
     @Test(timeout=5000) fun priorityUsesIdenticalResponsesAndPreservesVolumeOrder()=runBlocking {
         val sites=listOf("slow","fast","unknown")
         val timings=mapOf("slow" to 80L,"fast" to 10L)

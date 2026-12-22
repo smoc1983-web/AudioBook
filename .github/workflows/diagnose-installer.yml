@@ -1,0 +1,48 @@
+name: AudioBook 152 file manager installation only
+on:
+  push:
+    branches: [improve/audiobook-4.2.152]
+    paths: ['.github/diagnostics/installer.py', '.github/workflows/diagnose-installer.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50754949136
+          artifact-ids: 17418679859
+          merge-multiple: true
+      - name: Fetch released baseline and enable runner KVM
+        run: |
+          curl -fsSL --retry 3 https://github.com/smoc1983-web/AudioBook/releases/download/preview-v100151/Audiobook-Preview.apk -o baseline.apk
+          sudo chmod a+rw /dev/kvm
+      - name: ARM64 via Files
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          avd-name: compact
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
+          script: python3 .github/diagnostics/installer.py arm
+      - name: Universal via Files
+        if: "!cancelled()"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          avd-name: universal
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
+          script: python3 .github/diagnostics/installer.py universal

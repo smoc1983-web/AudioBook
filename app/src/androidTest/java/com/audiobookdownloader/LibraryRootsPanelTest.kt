@@ -20,6 +20,16 @@ import java.util.UUID
 class LibraryRootsPanelTest {
  @get:Rule val compose=createComposeRule()
  private val a="content://fixture/tree/first";private val b="content://fixture/tree/second"
+ @Test fun fullListStillAllowsRestoringAccess() {
+  val theme=abTheme(1)
+  var calls=0
+  val roots=List(LibraryRootRules.MAX_ROOTS){"content://fixture/tree/$it"}
+  compose.setContent{Column(Modifier.verticalScroll(rememberScrollState())){
+   LibraryRootsList(LibraryRootsState(roots),false,theme.text,theme.accent,emptyMap(),"",{calls++},{},{})
+  }}
+  compose.onNodeWithText("Выбрать подключённую папку повторно").performScrollTo().performClick()
+  assertEquals(1,calls)
+ }
  @Test fun selectedFoldersAndPerRootFailureAreReadableAndRequireExplicitActions() {
   var adds=0;val removes=mutableListOf<String>();val theme=abTheme(10)
   compose.setContent{Column(Modifier.verticalScroll(rememberScrollState())){LibraryRootsList(LibraryRootsState(listOf(a,b)),false,theme.text,theme.accent,mapOf(LibraryRootRules.treeKey(b) to "Папка недоступна"),"",{adds++},{removes+=it},{})}}

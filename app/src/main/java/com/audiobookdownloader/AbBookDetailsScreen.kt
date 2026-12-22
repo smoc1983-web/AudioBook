@@ -169,54 +169,25 @@ internal fun AbPendingBookDetails(data:AbScreenData,actions:AbActions,books:List
 
 @Composable
 internal fun AbOnlineBookDetails(data: AbScreenData,actions: AbActions,books: List<LibraryBook>,
-    prefs: android.content.SharedPreferences,theme: AbTheme,onMenu:(BookRef)->Unit) {
+    prefs: android.content.SharedPreferences,theme: AbTheme) {
     val book=data.onlineBook ?: return
     val title=cleanBookTitle(data.pageTitle)
     val ref=BookRef(title,data.pageUrl,data.pageCover)
     val availability=AbSourceAvailability.get(prefs,data.pageUrl)
-    val downloaded=book.tracks.count{data.trackStates[it.title]==TrackState.DOWNLOADED}
-    val active=data.downloads.any{AbLibraryHousekeeping.bookKey(it.book)==AbLibraryHousekeeping.bookKey(title) && it.state==TrackState.DOWNLOADING}
-    Column(verticalArrangement=Arrangement.spacedBy(13.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            AbCover(title,abFindLocal(books,title),ref,theme,Modifier.width(93.dp).height(137.dp))
-            Column(Modifier.weight(1f).padding(start=15.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                Text(title,color=theme.text,fontSize=21.sp,fontWeight=FontWeight.SemiBold)
-                val author=prefs.getString(abAuthorKey(title),"").orEmpty()
-                if(author.isNotBlank()) Text(author,color=theme.muted,fontSize=13.sp)
-                Text("${book.tracks.size} глав · ${bookSiteName(data.pageUrl)}",color=theme.muted,fontSize=12.sp)
-                Text("На устройстве: $downloaded",color=theme.accent,fontSize=12.sp)
-                AbBookSize(title,book.tracks,abFindLocal(books,title),data.pageUrl,theme)
-                AbIconButton(AbIcon.MORE,"Действия с книгой",theme,onClick={onMenu(ref)})
-            }
-        }
+    Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
+        var shelf by remember(ref){mutableStateOf(false)}
+        if(shelf)AbShelfPicker(ref,prefs,theme,data.version){shelf=false}
+        AbBookMenu(ref,null,prefs,theme,actions,data.version,data,books,online=book,onShelf={shelf=true},dismiss={})
         if(AbSourceAvailability.hidden(availability))Text(availability.label,color=theme.error,fontSize=13.sp)
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            AbButton("Слушать",theme,Modifier.weight(1f),primary=true,enabled=book.tracks.isNotEmpty()) {
-                val index=StableProgress.resume(prefs,title,book.tracks.map {
-                    ServiceTrack(it.title,it.src,it.duration*1000,ChapterIdentity.edition(title,data.pageUrl)) }).index
-                actions.playOnline(index)
-            }
-            AbButton(if(active) "Загружается…" else if(downloaded>=book.tracks.size) "Скачана" else if(downloaded>0) "Дозагрузить" else "Скачать",
-                theme,Modifier.weight(1f),enabled=downloaded<book.tracks.size && !active && availability!=AbChapterAvailability.PREVIEW) {
-                book.tracks.forEach{actions.download(it,title)}
-            }
-        }
         AbBookDownloadFeedback(data,title,theme)
-        val metadata=remember(prefs,title,data.version) {abStoredCatalog(prefs,title)}
-        if(metadata.genres.isNotEmpty()) Text(metadata.genres.joinToString(" · "),color=theme.muted,fontSize=12.sp)
-        if(metadata.genreOrigin.isNotBlank()) Text("Источник жанра: ${metadata.genreOrigin}",color=theme.muted,fontSize=11.sp)
-        val cycles=metadata.cycles.ifEmpty {listOfNotNull(data.cycle)}
-        AbSeriesBlock(cycles,theme,actions)
-        AbHeading("Главы",theme)
-
     }
 }
 
 @Composable
-internal fun AbOnlineChapter(data: AbScreenData,actions: AbActions,theme: AbTheme,index: Int,track: AudioTrack) {
+internal fun AbOnlineChapter(data: AbScreenData,actions: AbActions,theme: AbTheme,index: Int,track: AudioTrack,complete:Boolean=false) {
     val title=cleanBookTitle(data.pageTitle)
 
-            val state=data.trackStates[track.title] ?: TrackState.READY
+            val state=if(complete) TrackState.DOWNLOADED else data.trackStates[track.title] ?: TrackState.READY
             Row(Modifier.fillMaxWidth().abGlass(theme,13)
                 .clickable{actions.playOnline(index)}.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("${index+1}",color=theme.muted,fontSize=12.sp,modifier=Modifier.width(25.dp))

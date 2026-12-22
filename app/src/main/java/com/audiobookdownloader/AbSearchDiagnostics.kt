@@ -20,7 +20,7 @@ internal enum class AbSearchNetworkMode(val title:String) {
 
 internal data class AbSearchSourceMeasurement(
     val count:Int, val pages:Int, val durationMs:Long, val cached:Boolean,
-    val incomplete:Boolean, val status:String
+    val incomplete:Boolean, val status:String, val queueMs:Long?=null
 )
 internal data class AbSearchSessionSnapshot(
     val mode:AbSearchNetworkMode, val started:Long, val finished:Boolean,
@@ -65,6 +65,7 @@ internal object AbSearchDiagnosticReport {
                 else out.append(m.count).append(" книг; страниц ")
                     .append(if(m.pages>0)m.pages.toString() else "нет данных")
                     .append("; ").append(m.durationMs).append(" мс; ")
+                    .append(m.queueMs?.let{"в очереди $it мс; "}.orEmpty())
                     .append(state(m.status))
                     .append(if(m.incomplete)" [не все страницы]" else "")
                     .append(if(m.cached)" [кэш, не проверка сети]" else "")
@@ -161,6 +162,7 @@ internal object AbSearchDiagnostics {
                 .put("count",item.books.size.coerceIn(0,600))
                 .put("pages",item.pagesVisited.coerceIn(0,30))
                 .put("millis",item.durationMs.coerceIn(0L,300_000L))
+                .put("queueMs",item.queueMs.coerceIn(0L,300_000L))
                 .put("cached",item.fromCache)
                 .put("incomplete",item.morePages)
                 .put("status",status))
@@ -188,7 +190,8 @@ internal object AbSearchDiagnostics {
                 val item=result.optJSONObject(site) ?: return@forEach
                 measures[site]=AbSearchSourceMeasurement(item.optInt("count").coerceIn(0,600),
                     item.optInt("pages").coerceIn(0,30),item.optLong("millis").coerceIn(0,300_000),
-                    item.optBoolean("cached"),item.optBoolean("incomplete"),item.optString("status"))
+                    item.optBoolean("cached"),item.optBoolean("incomplete"),item.optString("status"),
+                    item.optLong("queueMs",-1L).takeIf{it>=0}?.coerceAtMost(300_000L))
             }
             snapshots.add(AbSearchSessionSnapshot(mode,row.optLong("started"),row.optBoolean("finished"),
                 row.optString("query"),names,measures))

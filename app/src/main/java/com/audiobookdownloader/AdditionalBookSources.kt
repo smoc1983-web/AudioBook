@@ -410,6 +410,13 @@ internal fun abExtraSourceJs():String {
         if(current&&current.id==='predanie'){var p=root.querySelector('.work-author,.stroki-card-header__author,.search-result-card__author,.stroki-card-overlay-author');if(p)author=text(p);}
         var explicit=root.querySelector('[itemprop="author"]');if(!author&&explicit)author=text(explicit)||explicit.getAttribute('content')||'';
         var reader=root.querySelector('[itemprop="readBy"],a[rel="performer"],a[href*="/reader/"],a[href*="/performer/"],a[href*="/readers/"],a[href*="/read/"]');
+        if(current&&current.id==='audiokniga-life'){
+            author=text(root.querySelector('a[href*="/xfsearch/avtor/"]'))||author;
+            reader=root.querySelector('a[href*="/xfsearch/ispolnitel/"]')||reader;
+        }
+        if(current&&current.id==='izibuk'&&!reader){
+            for(var j=0;j<nodes.length;j++)if(/^\/reader\d+\/?$/.test(nodes[j].getAttribute('href'))){reader=nodes[j];break;}
+        }
         return {author:author,narrator:text(reader),genres:genres,cycles:[]};
     }
     function validCover(value){var src=address(value);return src&&!/placeholder|favicon|logo|poster\.png/i.test(src)?src:'';}
@@ -443,11 +450,20 @@ internal fun abExtraSourceJs():String {
             var heading=a.querySelector('h2,h3,h5,.short-title,.sres-title,.book-title,.poster-item__title,.slider-item-title');if(heading)label=text(heading);
             var card=a.closest('.stroki-card,.search-result-card,.card,.poster-item,article,.book-item,.book-card,.bookkitem,[id^="book"],.shortstory,.short,.sres-wrap,.content__main__book,.b-content__main__book');
             if(!card){var p=a.parentElement;for(var d=0;p&&d<5;d++,p=p.parentElement){var img=p.querySelector('img'),links=p.querySelectorAll('a[href]'),other=false;for(var k=0;k<links.length;k++)if(matches(address(links[k].getAttribute('href')),'book')&&address(links[k].getAttribute('href'))!==url)other=true;if(img&&!other){card=p;break;}}}
+            if(current.id==='audiokniga-life')card=a.closest('.bookitem')||card;
             card=card||a;
             var cardHeading=card.querySelector('h2 a,h3 a,h5 a,.poster-item__title,.slider-item-title');
             if(cardHeading)label=text(cardHeading);
             if(current.id==='predanie'){if(!card.querySelector('.fa-headphones,[title="Аудио"]'))continue;var pt=card.querySelector('.stroki-card-title,.search-result-card__title,.stroki-card-overlay-title');if(pt)label=text(pt);}
             if(/заблокировано|удалено правообладателем/i.test(text(card.querySelector('.sres-date,.alert-danger'))))continue;var info=metadata(card),image=cover(card),key=url.replace(/#.*${'$'}/,'').replace(/\/${'$'}/,'');
+            if(current.id==='akniga'){
+                var caption=a.querySelector('.caption-wrapper .caption');
+                if(caption){
+                    cardHeading=caption;label=text(caption);
+                    var performer=a.querySelector('.link__action--author span:not([class])');
+                    if(performer)info.narrator=text(performer);
+                }
+            }
             if(seen[key]){var old=seen[key];if(cardHeading)old.title=title(label,info.author);if(!old.cover&&image)old.cover=image;if(!old.author&&info.author)old.author=info.author;continue;}
             var book={url:url,title:title(label,info.author),cover:image,author:info.author,narrator:info.narrator,genres:info.genres,cycles:[]};if(!book.title)continue;seen[key]=book;result.links.push(book);if(result.links.length>=600)break;
         }
@@ -461,13 +477,64 @@ internal fun abExtraSourceJs():String {
         var info=metadata(scope),name=text(document.querySelector('h1')),image='';
         var meta=document.querySelector('meta[property="og:image"]');if(meta)image=address(meta.getAttribute('content'));
         var schema=document.querySelectorAll('script[type="application/ld+json"]');
-        function walk(o,d){if(!o||d>6)return;if(Array.isArray(o)){o.slice(0,100).forEach(function(x){walk(x,d+1);});return;}if(typeof o!=='object')return;if(/^(?:Book|Audiobook)${'$'}/.test(String(o['@type']||''))){if(o.name)name=o.name;if(o.author){var a=Array.isArray(o.author)?o.author[0]:o.author;if(typeof a==='string')info.author=a;else if(a.name)info.author=a.name;}if(!image&&o.image)image=address(typeof o.image==='string'?o.image:o.image.url);}if(o['@graph'])walk(o['@graph'],d+1);}
+        // Some CMS templates emit a second Book record for the uploader.
+        // Never mix its account or a related book into the selected edition.
+        var foundBook=false;
+        function person(value){
+            var p=Array.isArray(value)?value[0]:value;
+            if(!p||/\/users?\//i.test(p.url||''))return '';
+            return typeof p==='string'?p:p.name||'';
+        }
+        function walk(o,d){
+            if(!o||foundBook||d>6)return;
+            if(Array.isArray(o)){o.slice(0,100).forEach(function(x){walk(x,d+1);});return;}
+            if(typeof o!=='object')return;
+            if(/^(?:Book|Audiobook)$/.test(String(o['@type']||''))){
+                foundBook=true;
+                if(o.name)name=o.name;
+                info.author=person(o.author)||info.author;
+                info.narrator=person(o.readBy)||info.narrator;
+                if(!image&&o.image)image=address(typeof o.image==='string'?o.image:o.image.url);
+            }
+            if(o['@graph'])walk(o['@graph'],d+1);
+        }
         for(var i=0;i<schema.length&&i<30;i++)try{walk(JSON.parse(schema[i].textContent),0);}catch(e){}
+        if(current&&/^(izibuk|otrub|biblus-org)$/.test(current.id)){
+            var book=document.querySelector('[itemtype*="schema.org/Book"]');
+            if(book){
+                info=metadata(book);
+                var names=book.querySelectorAll('[itemprop="name"]');
+                for(var n=0;n<names.length;n++){
+                    var field=names[n];
+                    if(!field.closest('[itemprop="author"],[itemprop="readBy"],[itemprop="review"],[itemprop="publisher"]')&&!excluded(field)&&text(field)){
+                        name=text(field);break;
+                    }
+                }
+            }
+        }
+        if(current&&current.id==='knigavuhe'){
+            var heading=document.querySelector('.book_title_wrap');
+            if(heading){
+                name=text(heading.querySelector('.book_title'))||name;
+                // List cards carry the first author, not the entire comma-separated cast.
+                var writers=heading.querySelector('[itemprop="author"]');
+                info.author=writers?text(writers.querySelector('a[href*="/author/"]'))||text(writers):'';
+            }
+        }
+        if(current&&current.id==='audiokniga-life'){
+            var article=document.querySelector('.full');
+            if(article){
+                name=text(article.querySelector('h1.title_item'))||name;
+                var stats=article.querySelector('.full-news-stats');
+                if(stats)info=metadata(stats);
+            }
+        }
         info.title=title(name||document.title,info.author);info.cover=current&&current.id==='audiokniga-life'?cover(scope)||validCover(image):image||cover(scope);info.error=unavailable();
         // Uknig places its Playerjs initializer outside .book-details. Inspect explicit player scripts too.
         var trial=/get_mp3_trial\/|ознакомительный фрагмент|фрагмент аудиокниги/i.test(scope.innerHTML||''),scripts=document.scripts||[];
         for(var si=0;si<scripts.length&&si<160&&!trial;si++){var script=scripts[si],value=String(script.text||script.textContent||'');
             if(!excluded(script)&&value.length<=1000000&&/new\s+(?:Playerjs|PlayerJS)\s*\(/.test(value)&&/get_mp3_trial\/|фрагмент аудиокниги/i.test(value))trial=true;}
+        info.preview=trial;
         if(trial)info.title+=' (ознакомительный фрагмент)';
         return info;
     }

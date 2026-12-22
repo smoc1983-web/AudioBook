@@ -17,13 +17,13 @@ import java.lang.reflect.Proxy
 @RunWith(AndroidJUnit4::class)
 class LibraryRootsTest {
  private val app=ApplicationProvider.getApplicationContext<Context>()
- private class Device(base:Context):ContextWrapper(base) {
-  val id=UUID.randomUUID().toString()
+ private class Device(base:Context,val id:String=UUID.randomUUID().toString()):ContextWrapper(base) {
   override fun getApplicationContext():Context=this
   override fun getSharedPreferences(name:String,mode:Int)=super.getSharedPreferences("roots-$id-$name",mode)
   override fun getFilesDir()=File(super.getCacheDir(),"roots-device-$id").apply{mkdirs()}
  }
- private val c=Device(app)
+ private val phase=InstrumentationRegistry.getArguments().getString("roots_phase").orEmpty()
+ private val c=if(phase.isBlank())Device(app) else Device(app,"persisted-grants")
  private val p get()=c.getSharedPreferences("audiobook_downloader",0)
  private val data=File(app.cacheDir,"deletion-documents/roots-${c.id}").apply{mkdirs()}
  private fun tree(folder:File)=Docs.buildTreeDocumentUri(app.packageName+".deletion-fixture","root/"+folder.relativeTo(File(app.cacheDir,"deletion-documents")).path).toString()
@@ -115,8 +115,28 @@ class LibraryRootsTest {
  @Test fun realReadOnlyPersistentGrantSurvivesReconnectAndRevocationDoesNotClearTheOtherRoot() {
   val pkg=InstrumentationRegistry.getInstrumentation().context.packageName
   val a=Docs.buildTreeDocumentUri("$pkg.library_roots","read-only");val b=Docs.buildTreeDocumentUri("$pkg.library_roots","other")
-  grant(a);grant(b)
+  if(phase!="verify"){
+   grant(a);grant(b)
+   if(phase=="seed"){
+    assertTrue(LibraryRoots.connect(c,a));assertTrue(LibraryRoots.connect(c,b))
+    val values=ContentValues().apply{
+     put("_display_name","01.mp3");put("mime_type","audio/mpeg")
+     put("relative_path","Download/${BuildConfig.LIBRARY_DIRECTORY}/Root restart fixture/")
+    }
+    val uri=requireNotNull(app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values))
+    requireNotNull(app.contentResolver.openOutputStream(uri)).use{it.write(ByteArray(2048){42})}
+    assertTrue(p.edit().putString("fixture_download",uri.toString()).putInt("fixture_pid",android.os.Process.myPid()).commit())
+    return
+   }
+  }
   try {
+   if(phase=="verify"){
+    assertNotEquals(p.getInt("fixture_pid",-1),android.os.Process.myPid())
+    assertEquals(listOf(a.toString(),b.toString()),LibraryRoots.load(c).roots)
+    val restored=scanLibrary(c)
+    assertTrue(restored.any{it.title=="Grant read-only"})
+    assertTrue(restored.any{it.title=="Root restart fixture"})
+   }
    assertTrue(LibraryRoots.connect(c,a));assertTrue(LibraryRoots.connect(c,b));assertTrue(LibraryRoots.connect(c,a))
    assertEquals(listOf(a.toString(),b.toString()),LibraryRoots.load(c).roots)
    assertTrue(app.contentResolver.persistedUriPermissions.any{it.uri==a&&it.isReadPermission&&!it.isWritePermission})
@@ -126,8 +146,15 @@ class LibraryRootsTest {
    assertEquals(2,LibraryRoots.load(c).roots.size)
    val readable=report.books.single{it.title=="Grant other"}.files.single()
    assertEquals(2048,c.contentResolver.openInputStream(Uri.parse(libraryTrackSource(readable)))!!.use{it.readBytes().size})
+   if(phase=="verify")assertTrue(report.books.any{it.title=="Root restart fixture"})
+   grant(a);assertTrue(LibraryRoots.connect(c,a))
+   val recovered=scanLibraryReport(c)
+   assertFalse(recovered.folderUnavailable)
+   assertTrue(recovered.books.any{it.title=="Grant read-only"})
+   assertEquals(listOf(a.toString(),b.toString()),LibraryRoots.load(c).roots)
    assertTrue(LibraryRoots.disconnect(c,b.toString()));assertTrue(app.contentResolver.persistedUriPermissions.any{it.uri==b&&it.isReadPermission})
   }finally {
+   p.getString("fixture_download",null)?.let{app.contentResolver.delete(Uri.parse(it),null,null)}
    for(uri in listOf(a,b)){try{app.contentResolver.releasePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){};grant(uri,true)}
   }
  }

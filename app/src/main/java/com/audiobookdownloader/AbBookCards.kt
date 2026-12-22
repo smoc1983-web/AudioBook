@@ -106,18 +106,18 @@ private fun AbDeviceStatusLabel(local:LibraryBook?,theme:AbTheme){
 
 @Composable
 internal fun AbCover(title: String, local: LibraryBook?, remote: BookRef?, theme: AbTheme,
-    modifier: Modifier = Modifier, widgetBook: Boolean = false, describe:Boolean=true) {
+    modifier: Modifier = Modifier, widgetBook: Boolean = false, describe:Boolean=true, strictEdition:Boolean=false) {
     val context=androidx.compose.ui.platform.LocalContext.current
     val prefs=remember(context) {context.getSharedPreferences("audiobook_downloader",Context.MODE_PRIVATE)}
     val dataRevision=LocalAbCoverDataVersion.current
     val visible=LocalAbVisible.current
     val uri=local?.coverUri.orEmpty()
     val path=local?.let {it.coverFilePath.ifBlank {File(it.folder,"cover.jpg").absolutePath}}.orEmpty()
-    val cover=remember(remote?.cover,title,prefs,dataRevision) {
+    val cover=if(strictEdition) remote?.cover.orEmpty() else remember(remote?.cover,title,prefs,dataRevision) {
         remote?.cover?.ifBlank {prefs.getString(bookCoverKey(title),"").orEmpty()}
             ?: prefs.getString(bookCoverKey(title),"").orEmpty()
     }
-    val page=remember(remote?.url,title,prefs,dataRevision) {
+    val page=if(strictEdition) remote?.url.orEmpty() else remember(remote?.url,title,prefs,dataRevision) {
         remote?.url?.ifBlank {prefs.getString(bookUrlKey(title),"").orEmpty()}
             ?: prefs.getString(bookUrlKey(title),"").orEmpty()
     }
@@ -127,8 +127,9 @@ internal fun AbCover(title: String, local: LibraryBook?, remote: BookRef?, theme
     val edge=CoverRequestRules.edge(coverPixels,widgetBook)
     val audio=local?.files?.firstOrNull()?.let{libraryTrackSource(it)}.orEmpty()
     val savedRevision=remember(prefs,title,dataRevision) {prefs.getLong("book_cover_revision_"+safeFileName(title),0L)}
-    val request=remember(title,uri,path,cover,page,edge,local?.coverRevision,audio,savedRevision) {
-        listOf(title,uri,path,cover,page,edge.toString(),local?.coverRevision.toString(),audio,savedRevision.toString()).joinToString("\u0000")
+    val edition=if(strictEdition) remote?.editionId.orEmpty() else null
+    val request=remember(edition,title,uri,path,cover,page,edge,local?.coverRevision,audio,savedRevision) {
+        listOf(edition ?: "local",title,uri,path,cover,page,edge.toString(),local?.coverRevision.toString(),audio,savedRevision.toString()).joinToString("\u0000")
     }
     var bitmap by remember(request) {mutableStateOf(AbCoverStore.peek(request))}
     val scrollState=LocalAbCoverScrollState.current
@@ -139,21 +140,23 @@ internal fun AbCover(title: String, local: LibraryBook?, remote: BookRef?, theme
             delay(100L)
             androidx.compose.runtime.snapshotFlow {scrollState.isScrollInProgress}.first{!it}
         }
-        bitmap=withContext(Dispatchers.IO) {AbCoverStore.load(context.applicationContext,request,uri,path,cover,page,edge,title,audio,local?.folder?.path.orEmpty())}
+        bitmap=withContext(Dispatchers.IO) {AbCoverStore.load(context.applicationContext,request,uri,path,cover,page,edge,title,audio,local?.folder?.path.orEmpty(),strictEdition)}
     }
-    LaunchedEffect(bitmap,widgetBook,title,visible) {
+    LaunchedEffect(bitmap,widgetBook,title,visible,edition) {
         val loaded=bitmap
         if(visible && widgetBook && loaded!=null) withContext(Dispatchers.IO) {
-            if(PlaybackService.state.value.bookTitle==title) try {
+            val playing=PlaybackService.state.value
+            if(playing.bookTitle==title && (edition==null || playing.tracks.firstOrNull()?.editionId==edition)) try {
                 AudioBookWidget.saveCoverForWidget(context.applicationContext,title,loaded)
                 AudioBookWidget.refreshAll(context.applicationContext)
                 AbGlassWidgets.refreshAll(context.applicationContext)
             } catch(_:Exception) { }
         }
     }
+    val openCard=LocalAbBookCardContext.current?.show
     val descriptionAction=if(describe)Modifier
         .semantics{contentDescription="Описание: $title";role=androidx.compose.ui.semantics.Role.Button}
-        .clickable(enabled=title.isNotBlank()){descriptionOpen=true} else Modifier
+        .clickable(enabled=title.isNotBlank()){if(openCard!=null) openCard(remote ?: BookRef(title,page,cover,local?.editionId.orEmpty())) else descriptionOpen=true} else Modifier
     Box(modifier.onSizeChanged { coverPixels=maxOf(it.width,it.height) }.clip(RoundedCornerShape(13.dp))
         .then(descriptionAction).background(Brush.verticalGradient(
         listOf(theme.field,theme.accent.copy(alpha=.14f)))),contentAlignment=Alignment.Center) {
@@ -171,12 +174,12 @@ internal fun AbCover(title: String, local: LibraryBook?, remote: BookRef?, theme
 
 @Composable
 internal fun AbBookRow(ref: BookRef, local: LibraryBook?, subtitle: String, theme: AbTheme,
-    progress: AbBookTimeRules.Result?=null, playing: Boolean=false, coverWarning:String="", onClick: ()->Unit, onMenu: ()->Unit) {
+    progress: AbBookTimeRules.Result?=null, playing: Boolean=false, coverWarning:String="", strictEdition:Boolean=false, onClick: ()->Unit, onMenu: ()->Unit) {
     val display=abBookDisplay(ref,local)
     Row(Modifier.fillMaxWidth().abGlass(theme,18,raised=true)
         .clickable(onClick=onClick).padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
         Box {
-            AbCover(ref.title,local,ref,theme,Modifier.width(66.dp).height(94.dp))
+            AbCover(ref.title,local,ref,theme,Modifier.width(66.dp).height(94.dp),strictEdition=strictEdition)
             if(coverWarning.isNotBlank())Text("ДЕМО?",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,
                 modifier=Modifier.align(Alignment.BottomCenter).background(Color(0xffa34b16),RoundedCornerShape(4.dp)).padding(horizontal=5.dp,vertical=3.dp))
         }
@@ -198,11 +201,11 @@ internal fun AbBookRow(ref: BookRef, local: LibraryBook?, subtitle: String, them
 
 @Composable
 internal fun AbPoster(ref: BookRef, local: LibraryBook?, theme: AbTheme, progress: AbBookTimeRules.Result?,
-    modifier: Modifier=Modifier, onClick: ()->Unit) {
+    modifier: Modifier=Modifier, strictEdition:Boolean=false, onClick: ()->Unit) {
     val display=abBookDisplay(ref,local)
     Column(modifier.abGlass(theme,15)
         .padding(7.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        AbCover(ref.title,local,ref,theme,Modifier.fillMaxWidth().aspectRatio(.70f))
+        AbCover(ref.title,local,ref,theme,Modifier.fillMaxWidth().aspectRatio(.70f),strictEdition=strictEdition)
         Text(display.title,color=theme.text,fontSize=12.sp,fontWeight=FontWeight.Medium,
             maxLines=2,modifier=Modifier.fillMaxWidth().heightIn(min=44.dp)
                 .semantics{contentDescription="Слушать: ${display.title}";role=androidx.compose.ui.semantics.Role.Button}

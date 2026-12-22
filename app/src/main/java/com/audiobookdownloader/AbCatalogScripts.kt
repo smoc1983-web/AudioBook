@@ -258,8 +258,23 @@ fun pageAnalyzerJs(): String {
                 result.cycles = catalog.cycles || [];
                 result.isCyclePage = catalog.isCyclePage;
                 if (catalog.title && catalog.isCyclePage) result.title = catalog.title;
+                if(location.hostname==='bookinfo.net'||location.hostname==='www.bookinfo.net'){
+                    var bookHeading=document.querySelector('h1');
+                    if(bookHeading&&bookHeading.textContent.trim()){
+                        result.title=bookHeading.textContent.trim();
+                        var records=document.querySelectorAll('script[type="application/ld+json"]');
+                        for(var bi=0;bi<records.length&&bi<30;bi++)try{
+                            var entry=JSON.parse(records[bi].textContent);
+                            if(!entry||!['Book','Audiobook'].includes(entry['@type'])||entry.name!==result.title)continue;
+                            var writer=[].concat(entry.author||[])[0],voice=[].concat(entry.readBy||[])[0];
+                            if(writer&&writer.name&&!/^неизвестный автор$/i.test(writer.name))result.author=writer.name;
+                            if(voice&&voice.name)result.narrator=voice.name;
+                            break;
+                        }catch(ignore){}
+                    }
+                }
                 var extra=$extraAdapter;
-                if(extra.host(location.href)){var info=extra.detail();result.author=info.author;result.title=info.title;result.cover=info.cover;result.genres=info.genres;result.sourceError=info.error;result.sourceDebug={page:location.href,source:extra.host(location.href).name,blocked:extra.blocked()};}
+                if(extra.host(location.href)){var info=extra.detail();result.author=info.author;result.narrator=info.narrator;result.preview=info.preview;result.title=info.title;result.cover=info.cover;result.genres=info.genres;result.sourceError=info.error;result.sourceDebug={page:location.href,source:extra.host(location.href).name,blocked:extra.blocked()};}
                 var online=$onlineAdapter;
                 if(online.host(location.href)) {
                     var info=online.detail();

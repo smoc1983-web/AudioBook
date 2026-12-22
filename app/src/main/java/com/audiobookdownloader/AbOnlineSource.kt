@@ -488,6 +488,12 @@ private fun abOnlinePlaylistJs(text:String,base:String):String {
         return JSON.stringify({unsupportedStream:true,playlist:[]});
     var extra=$extra,source=extra.host(base);
     if(source&&source.id==='audioknigi-top')return JSON.stringify(extra.playlistResponse(data,base));
+    // Poleknig redirects numeric chapter routes to MP3. Only trust its own playlist format.
+    if(source&&source.id==='poleknig'&&/^https:\/\/poleknig\.com\/books\/\d+\/playlist\.txt$/.test(base)&&Array.isArray(data)){
+        data.slice(0,3000).forEach(function(row){
+            if(row&&!row.type&&!row.encodingFormat&&/^https:\/\/poleknig\.com\/files\/\d+$/.test(row.file||''))row.type='audio/mpeg';
+        });
+    }
     return JSON.stringify(reader.normalize(data,base));
 })();
 """.trimIndent()
@@ -548,6 +554,7 @@ internal suspend fun abEnrichAudioOnline(web:WebView,root:JSONObject,page:String
         answer ?: error("Слишком много перенаправлений списка глав")
     }}}catch(_:kotlinx.coroutines.TimeoutCancellationException){root.put("sourceError","Источник не ответил вовремя. Повторите проверку глав позже.");return}
     catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+    catch(error:SourceHttpFailure){loadDebug.put("stage","request-error");root.put("sourceError",abSourceHttpMessage(error.status));return}
     catch(error:Exception){loadDebug.put("stage","request-error");root.put("sourceError","Не удалось прочитать список глав: "+(error.message ?: error.javaClass.simpleName));return}
     if(!AbWebViews.available(web))return
     val raw=kotlinx.coroutines.withTimeoutOrNull(5000L) {

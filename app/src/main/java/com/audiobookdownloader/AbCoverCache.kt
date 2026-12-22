@@ -27,7 +27,7 @@ internal object AbCoverStore {
 
     suspend fun load(context: Context, key: String, localUri: String, localPath: String,
         direct: String, page: String, edge: Int, title: String = "", audio: String = "",
-        folder: String = ""): android.graphics.Bitmap? {
+        folder: String = "", strictEdition:Boolean=false): android.graphics.Bitmap? {
         peek(key)?.let { return it }
         val lock = locks[(key.hashCode() and Int.MAX_VALUE)%locks.size]
         lock.lock()
@@ -37,6 +37,13 @@ internal object AbCoverStore {
             slots.acquire()
             try {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if(strictEdition) {
+                    // Title-only widget files and page discoveries may belong to a different edition.
+                    val image=remote(context,direct,page,edge,selectedOnly=true)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if(image!=null)memory.put(key,image)
+                    return image
+                }
                 val local = if (localUri.isNotBlank()) decode(edge) {
                     context.contentResolver.openInputStream(Uri.parse(localUri))
                 } else null
@@ -181,7 +188,7 @@ internal object AbCoverStore {
         } catch (_: Exception) { "" }
     }
 
-    private suspend fun remote(context: Context, direct: String, page: String, edge: Int): android.graphics.Bitmap? {
+    private suspend fun remote(context: Context, direct: String, page: String, edge: Int, selectedOnly:Boolean=false): android.graphics.Bitmap? {
         val tried = mutableSetOf<String>()
         val saved = context.getSharedPreferences("audiobook_cover_cache", Context.MODE_PRIVATE)
         suspend fun attempt(raw: String): android.graphics.Bitmap? {
@@ -201,7 +208,7 @@ internal object AbCoverStore {
             if(best?.let { pixels>maxOf(it.width,it.height) }!=false)best=candidate
             return edge<720 || pixels>=edge*3/4
         }
-        if(adequate(direct) || page.isBlank())return best
+        if(adequate(direct) || selectedOnly || page.isBlank())return best
         if(adequate(saved.getString(page,"").orEmpty()))return best
         val cached=synchronized(searchCoverUrlCache){searchCoverUrlCache[page].orEmpty()}
         if(adequate(cached))return best

@@ -64,3 +64,63 @@ test('Modern English human-verification page is access restriction, not failed s
 });
 
 console.log(`PASS: ${passed} additional-source fixtures (recorded HTML and parser behaviour; no live audio playback assertion)`);
+test('Mobile book metadata takes precedence over site heading',()=>{
+ const html='<h1>Аудиокниги слушать онлайн</h1><div itemscope itemtype="http://schema.org/Book">'+
+ '<div class="book_title_wrap"><div class="book_title" itemprop="name">Невский проспект</div>'+
+ '<span itemprop="author"><a href="/author/nikolajj-gogol/">Николай Гоголь</a></span></div></div>';
+ const doc=makeDocument(html,'https://m.knigavuhe.org/book/nevskijj-prospekt-4/');
+ const detail=JSON.parse(doc.evaluate(`JSON.stringify((${extra}).detail())`));
+ assert.equal(detail.title,'Невский проспект');
+ assert.equal(detail.author,'Николай Гоголь');
+});
+
+test('Book microdata keeps an anonymous work separate from reader, publisher and SEO',()=>{
+ const url='https://pda.izib.uk/art147053';
+ const title='Древние российские стихотворения, собранные Киршею Даниловым';
+ const html='<title>'+title+' слушать бесплатно аудиокнигу</title>'+
+  '<div itemtype="http://schema.org/Book"><span itemprop="publisher"><span itemprop="name">Издатель</span></span>'+
+  '<span itemprop="name">'+title+'</span><a href="/reader123">Чтец</a></div>';
+ const r=run(analyzer,html,url);
+ assert.equal(r.title,title);assert.equal(r.author,'');assert.equal(r.narrator,'Чтец');
+ assert(!r.player?.playlist?.length);
+});
+test('Uploader cannot replace a book author, even when author is absent',()=>{
+ const url='https://audiokniga.one/123-qa.html';
+ const ld=o=>'<script type="application/ld+json">'+JSON.stringify({'@type':'Book',name:'Роман',...o})+'</script>';
+ const account=ld({author:{name:'poster',url:'https://audiokniga.one/user/poster/'}});
+ assert.equal(run(analyzer,account,url).author,'');
+ const r=run(analyzer,ld({author:{name:'Автор'},readBy:{name:'Чтец'}})+account,url);
+ assert.equal(r.author,'Автор');assert.equal(r.narrator,'Чтец');
+});
+test('Bookinfo page heading excludes site author placeholder',()=>{
+ assert.equal(run(analyzer,'<title>Том 2 — Неизвестный автор</title><h1>Том 2</h1>','https://bookinfo.net/qa/books/2').title,'Том 2');
+});
+test('Only Poleknig numeric chapter routes in an official playlist can omit extensions',()=>{
+ const parse=(base,file)=>JSON.parse(makeDocument('',base).evaluate(load('online-playlist-template.js')
+   .replace('__CONTENT__',JSON.stringify(JSON.stringify([{file}]))).replace('__BASE__',JSON.stringify(base))));
+ const base='https://poleknig.com/books/42/playlist.txt',file='https://poleknig.com/files/12';
+ assert.equal(parse(base,file).playlist[0].src,file);
+ for(const [b,f] of [[base,file+'x'],[base,file.replace('.com','.com.evil.test')],[base.replace('42','test'),file]])
+   assert(!parse(b,f)?.playlist?.length);
+});
+test('Akniga sidebar excludes narrator and comment count from title',()=>{
+ const r=run(catalog,'<a href="/qa-author-roman"><div class="caption-wrapper"><span class="caption">Роман. Том 2</span><span class="link__action--author"><span>Иван Петров</span><span class="link__action--comment">6</span></span></div></a>','https://akniga.org/');
+ assert.equal(r.links[0].title,'Роман. Том 2');
+});
+test('Blocked or demo pages preserve a specific reason independently of identity',()=>{
+ const url='https://uknig.com/books/718702';
+ const demo=run(analyzer,'<main><h1>Роман 2</h1></main>'+fixture('uknig-player.html'),url);
+ assert.equal(demo.preview,true);
+ assert.match(run(analyzer,'<title>Access denied</title>',url).sourceError,/браузере/);
+});
+test('Mobile author list uses the first linked writer just as the shelf does',()=>{
+ const html='<div class="book_title_wrap"><div class="book_title">Сборник</div>'+
+  '<span itemprop="author"><a href="/author/a/">Первый</a>, <a href="/author/b/">Второй</a></span></div>';
+ assert.equal(run(analyzer,html,'https://m.knigavuhe.org/book/qa/').author,'Первый');
+});
+test('Life article ignores an empty layout heading and reads the author and narrator by role',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'fixtures/nova-sources/audiokniga.life-book.html'),'utf8');
+ const r=run(analyzer,html,'https://audiokniga.life/fantastika/postapokalipsis/4425-shagaja-v-vechnost.html');
+ assert.equal(r.title,'Шагая в вечность');assert.equal(r.author,'Константин Демченко');
+ assert.equal(r.narrator,'Александр Сидоров');assert.equal(r.player.playlist.length,18);
+});

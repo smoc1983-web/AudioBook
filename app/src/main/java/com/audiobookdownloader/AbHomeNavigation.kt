@@ -143,7 +143,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
         color=if(theme.light) Color.White.copy(alpha=.60f) else Color.Black.copy(alpha=.78f),
         offset=Offset(0f,1f),blurRadius=3f))}
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides readableDensity,
-        LocalAbBookCardContext provides BookCardContext(actions.openRef,actions.downloadEdition,sync.books.value,data.downloadedIndex,data.downloads,data.version),
+        LocalAbBookCardContext provides BookCardContext(actions.openRef,actions.downloadEdition,sync.books.value,data.downloadedIndex,data.downloads,data.version,{menuBook=it}),
         LocalAbCoverDataVersion provides data.version,
         LocalAbVisible provides foreground,
         androidx.compose.material3.LocalTextStyle provides readableTextStyle) {
@@ -217,7 +217,7 @@ internal fun AbModernApp(data: AbScreenData, actions: AbActions, sync: LibrarySy
     }
     menuBook?.let { ref ->
         AbBookMenu(ref,abFindLocal(sync.books.value,ref.title,ref.editionId),prefs,theme,actions,
-            version=data.version,index=data.downloadedIndex,downloads=data.downloads,
+            version=data.version,data=data,books=sync.books.value,
             onShelf={menuBook=null;shelfBook=ref},dismiss={menuBook=null})
     }
     shelfBook?.let { ref -> AbShelfPicker(ref,prefs,theme,data.version) { shelfBook=null } }

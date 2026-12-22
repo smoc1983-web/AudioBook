@@ -37,4 +37,13 @@ public class LibraryRootRulesTest {
   try{LibraryRootRules.add(rows,"content://provider/tree/extra");fail();}catch(IllegalArgumentException expected){}
   assertEquals(32,rows.size());
  }
+
+ @Test public void reselectReplacesOnlyTheEquivalentGrantAtCapacity() {
+  List<String> rows=new ArrayList<>();for(int n=0;n<32;n++)rows.add("content://provider/tree/"+n);
+  String grant="content://provider/tree/%31";
+  List<String> expected=new ArrayList<>(rows);expected.set(1,grant);
+  assertEquals(expected,LibraryRootRules.reconnect(rows,grant));
+  assertEquals("content://provider/tree/1",rows.get(1));
+  try{LibraryRootRules.reconnect(rows,"content://other/tree/1");fail();}catch(IllegalArgumentException expectedError){}
+ }
 }

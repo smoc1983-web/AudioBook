@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 
 internal data class BookCardContext(val open:(BookRef)->Unit,val download:(BookRef,List<AudioTrack>)->Unit,val books:List<LibraryBook>,val index:DownloadedChapterIndex,
-    val downloads:List<AbDownloadItem>,val version:Int)
+    val downloads:List<AbDownloadItem>,val version:Int,val show:((BookRef)->Unit)?=null)
 internal val LocalAbBookCardContext=staticCompositionLocalOf<BookCardContext?>{null}
 
 @Composable internal fun AbUnifiedBookDialog(ref:BookRef,local:LibraryBook?,theme:AbTheme,dismiss:()->Unit) {

@@ -20,8 +20,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ') && 'audiobook-primary-signed-release' || format('audiobook-main-check-{0}', github.ref) }}
-  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ')) }}
+  group: ${{ github.event_name == 'push' && ((github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ')) || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 154] '))) && 'audiobook-primary-signed-release' || format('audiobook-main-check-{0}', github.ref) }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' && ((github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ')) || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 154] ')))) }}
 jobs:
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'improve/')
@@ -91,7 +91,7 @@ jobs:
 
   release:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ') && needs.test.result == 'success'
+    if: github.event_name == 'push' && ((github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[publish ')) || (github.ref == 'refs/heads/improve/audiobook-4.2.152' && startsWith(github.event.head_commit.message, '[candidate 154] '))) && needs.test.result == 'success'
     permissions:
       contents: write
       actions: read
